@@ -1,0 +1,42 @@
+[project]
+name = "yys-ocr"
+version = "0.1.0"
+description = "Onmyoji game UI automation via EasyOCR, managed with uv"
+authors = [
+    {name = "shaoyangzi", email = "shaoyangz1@163.com"},
+]
+dependencies = [
+    "opencv-python>=4.13.0.92",
+    "numpy>=2.4.4",
+    "easyocr>=1.7.2",
+    "torch==2.11.0+cu128",
+    "torchvision==0.26.0+cu128",
+    "anthropic>=0.97.0",
+    "ultralytics>=8.4.46",
+]
+requires-python = ">=3.13"
+license = {text = "MIT"}
+
+[project.scripts]
+main = "main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128" }]
+torchvision = [{ index = "pytorch-cu128" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "black>=26.3.1",
+]

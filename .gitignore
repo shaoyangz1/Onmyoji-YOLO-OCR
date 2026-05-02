@@ -1,0 +1,14 @@
+*.py[codz]
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.pdm-python
+*.egg-info/
+
+# YOLO training data (model kept, data excluded)
+data/
+yolo*.pt
+
+# Environment / tooling
+.python-version
