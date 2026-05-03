@@ -50,7 +50,7 @@ The entire codebase is `main.py`. There are no modules, packages, or tests.
   - `filter_ocr(results, img_shape, target, conf, region)` — pure filter over an existing results list; supports an optional `region=(x0, y0, x1, y1)` tuple in fractional image coordinates.
   - `find_ocr(img, target, conf, region)` — convenience wrapper that calls `ocr_screen` then `filter_ocr`. Use this for one-shot lookups; use `ocr_screen` + multiple `filter_ocr` calls when you need several queries against the same screen.
 
-**ADB interface**: all device I/O goes through `subprocess.run(["adb", "-s", ADB_DEVICE, ...])`. Default `ADB_DEVICE = "127.0.0.1:16384"` targets MuMu emulator. Two ADB call patterns:
+**ADB interface**: all device I/O goes through `subprocess.run(["adb", "-s", ADB_DEVICE, ...])`. Default `ADB_DEVICE = "127.0.0.1:16384"` targets MuMu emulator. `main()` calls `ensure_adb_connected()` at startup, which scans `adb devices` for `ADB_DEVICE` in `device` state and runs `adb connect` up to 3× before raising. All `subprocess.run` calls that capture text use `encoding="utf-8", errors="replace"` to avoid Windows GBK decode errors on adb daemon output. Two ADB call patterns:
 - `adb exec-out screencap -p` → raw PNG bytes on stdout, decoded with `cv2.imdecode`. The `screenshot()` helper retries 3× and only checks `result.stdout` (it does not surface stderr or returncode, so an offline device shows up as "Empty response").
 - `adb shell input tap X Y` for taps. `tap()` adds ±30px jitter.
 
@@ -59,7 +59,7 @@ The entire codebase is `main.py`. There are no modules, packages, or tests.
 | Constant | Default | Purpose |
 |---|---|---|
 | `ADB_DEVICE` | `127.0.0.1:16384` | Emulator ADB address |
-| `POLL_INTERVAL` | 1s | Frequency of battle state checks |
+| `POLL_INTERVAL` | 0.5s | Frequency of battle state checks |
 | `BATTLE_TIMEOUT` | 300s | Max time to wait for a battle to end (applied per phase) |
 | `CHALLENGE_TIMEOUT` | 120s | Max time to find/dismiss 挑战 |
 | `CONF` | 0.3 | Minimum OCR confidence threshold |

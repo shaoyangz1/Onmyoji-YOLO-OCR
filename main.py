@@ -20,7 +20,7 @@ class YoloClass(IntEnum):
 
 
 ADB_DEVICE = "127.0.0.1:16384"
-POLL_INTERVAL = 1  # seconds between battle state checks
+POLL_INTERVAL = 0.5  # seconds between battle state checks
 BATTLE_TIMEOUT = 300  # seconds before giving up on a battle
 CHALLENGE_TIMEOUT = 120  # seconds to find 挑战 before aborting (adjust per dungeon)
 CONF = 0.3
@@ -62,6 +62,36 @@ def find_yolo(img: np.ndarray, class_id: YoloClass) -> tuple[tuple[int, int], fl
     x1, y1, x2, y2 = cls_xyxy[best_idx].tolist()
     cx, cy = int((x1 + x2) / 2), int((y1 + y2) / 2)
     return (cx, cy), float(cls_conf[best_idx])
+
+
+def ensure_adb_connected(retries: int = 3, delay: float = 2.0) -> None:
+    """Verify ADB_DEVICE is online; try `adb connect` if not. Raises on failure."""
+    for attempt in range(1, retries + 1):
+        result = subprocess.run(
+            ["adb", "devices"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        for line in result.stdout.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) >= 2 and parts[0] == ADB_DEVICE and parts[1] == "device":
+                print(f"  [ADB] Connected to {ADB_DEVICE}.")
+                return
+        print(f"  [ADB] {ADB_DEVICE} not online (attempt {attempt}/{retries}), trying `adb connect`...")
+        subprocess.run(
+            ["adb", "connect", ADB_DEVICE],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        time.sleep(delay)
+    raise RuntimeError(
+        f"Could not connect to ADB device {ADB_DEVICE}. "
+        f"Make sure the emulator is running and reachable."
+    )
 
 
 def screenshot(retries: int = 3) -> np.ndarray:
@@ -330,6 +360,9 @@ def main():
 
     runs_label = "ENDLESS" if args.runs == 0 else str(args.runs)
     print(f"Starting {runs_label} challenge run(s), battle duration: {args.battle_duration}s.\n")
+
+    print("Checking ADB connection...")
+    ensure_adb_connected()
 
     run = 0
     last_challenge_pos: tuple[int, int] | None = None
