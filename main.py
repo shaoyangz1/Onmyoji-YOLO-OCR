@@ -1,9 +1,7 @@
 import argparse
-import base64
 import subprocess
 import time
 from enum import StrEnum
-import anthropic
 import cv2
 import numpy as np
 import easyocr
@@ -20,8 +18,6 @@ ADB_DEVICE = "127.0.0.1:16384"
 POLL_INTERVAL = 1  # seconds between battle state checks
 BATTLE_TIMEOUT = 300  # seconds before giving up on a battle
 CHALLENGE_TIMEOUT = 120  # seconds to find 挑战 before aborting (adjust per dungeon)
-CONTINUE_AI_TIMEOUT = 120  # seconds of continuous tapping before asking AI for help
-ENABLE_AI_HELP = False  # set to True and configure ANTHROPIC_API_KEY to enable
 CONF = 0.3
 YOLO_MODEL_PATH = "models/challenge.pt"
 YOLO_CONF = 0.5
@@ -81,12 +77,8 @@ def tap(x: int, y: int, label: str = "", jitter: int = 30):
     subprocess.run(["adb", "-s", ADB_DEVICE, "shell", "input", "tap", str(x), str(y)])
 
 
-def find_ocr(
-    img: np.ndarray,
-    target: str,
-    conf: float = CONF,
-    region: tuple[float, float, float, float] | None = None,
-) -> dict | None:
+def ocr_screen(img: np.ndarray) -> tuple[np.ndarray, list]:
+    """Run OCR with built-in '正在连接' / '拒绝' handling. Returns (final_img, results)."""
     reader = get_reader()
     reconnecting = False
     while True:
@@ -118,21 +110,42 @@ def find_ocr(
                 break
         if found_reject:
             continue
-        best = None
-        for box, text, score in results:
-            if target not in text or score < conf:
+        return img, results
+
+
+def filter_ocr(
+    results: list,
+    img_shape: tuple[int, int],
+    target: str,
+    conf: float = CONF,
+    region: tuple[float, float, float, float] | None = None,
+) -> dict | None:
+    h, w = img_shape
+    best = None
+    for box, text, score in results:
+        if target not in text or score < conf:
+            continue
+        xs = [p[0] for p in box]
+        ys = [p[1] for p in box]
+        cx = int(np.mean(xs))
+        cy = int(np.mean(ys))
+        if region is not None:
+            x0, y0, x1, y1 = region
+            if not (w * x0 <= cx <= w * x1 and h * y0 <= cy <= h * y1):
                 continue
-            xs = [p[0] for p in box]
-            ys = [p[1] for p in box]
-            cx = int(np.mean(xs))
-            cy = int(np.mean(ys))
-            if region is not None:
-                x0, y0, x1, y1 = region
-                if not (w * x0 <= cx <= w * x1 and h * y0 <= cy <= h * y1):
-                    continue
-            if best is None or score > best["score"]:
-                best = {"text": text, "score": score, "cx": cx, "cy": cy}
-        return best
+        if best is None or score > best["score"]:
+            best = {"text": text, "score": score, "cx": cx, "cy": cy}
+    return best
+
+
+def find_ocr(
+    img: np.ndarray,
+    target: str,
+    conf: float = CONF,
+    region: tuple[float, float, float, float] | None = None,
+) -> dict | None:
+    img, results = ocr_screen(img)
+    return filter_ocr(results, img.shape[:2], target, conf, region)
 
 
 def _find_challenge(img: np.ndarray, log_prefix: str = "") -> tuple[int, int] | None:
@@ -206,24 +219,51 @@ def step_click_challenge(last_pos: tuple[int, int] | None = None) -> tuple[int, 
 
 
 def step_wait_for_settlement() -> tuple[SettlementState, dict | None]:
-    print("  [OCR] Waiting for settlement screen '点击屏幕继续'...")
     deadline = time.time() + BATTLE_TIMEOUT
+
+    print("  [OCR] Battle in progress, waiting for '自动' to disappear...")
     while time.time() < deadline:
         img = screenshot()
-
-        auto = find_ocr(img, "动", region=(0.5, 0.8, 1.0, 1.0), conf=0.1)
-        if auto:
+        img, results = ocr_screen(img)
+        shape = img.shape[:2]
+        auto = filter_ocr(results, shape, "动", region=(0.5, 0.8, 1.0, 1.0), conf=0.1)
+        if not auto:
+            found = filter_ocr(results, shape, "继续", region=(0.2, 0.6, 0.8, 1.0))
+            if found:
+                print(f"\n  Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
+                return SettlementState.CONTINUE, found
+            if filter_ocr(results, shape, "本次通关时间", region=(0.1, 0.4, 0.9, 1.0)):
+                print(f"\n  '本次通关时间' detected, exiting battle phase.")
+                break
             elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
-            print(f"\r  '自动' visible, battle in progress... ({elapsed}s elapsed)".ljust(70), end="", flush=True)
+            print(f"\r  '自动' missed but no settlement signs, treating as battle in progress... ({elapsed}s)".ljust(70), end="", flush=True)
             time.sleep(POLL_INTERVAL)
             continue
-        found = find_ocr(img, "继续", region=(0.2, 0.6, 0.8, 1.0))
+        elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
+        print(f"\r  '自动' visible, battle in progress... ({elapsed}s elapsed)".ljust(70), end="", flush=True)
+        time.sleep(POLL_INTERVAL)
+    else:
+        print(f"\n  WARNING: '自动' still visible after {BATTLE_TIMEOUT}s, falling through to settlement check.")
+
+    deadline = time.time() + BATTLE_TIMEOUT
+    print("\n  [OCR] Battle ended, waiting for settlement '点击屏幕继续'...")
+    while time.time() < deadline:
+        img = screenshot()
+        img, results = ocr_screen(img)
+        h, w = img.shape[:2]
+
+        found = filter_ocr(results, (h, w), "继续", region=(0.2, 0.6, 0.8, 1.0))
         if found:
             print(f"\n  Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
             return SettlementState.CONTINUE, found
-        cleartime = find_ocr(img, "本次通关时间", region=(0.1, 0.4, 0.9, 1.0))
+        cleartime = filter_ocr(results, (h, w), "本次通关时间", region=(0.1, 0.4, 0.9, 1.0))
         if cleartime:
-            print(f"\n  Found '本次通关时间' @ ({cleartime['cx']}, {cleartime['cy']}), tapping to advance...")
+            print(f"\n  Found '本次通关时间' @ ({cleartime['cx']}, {cleartime['cy']}), re-checking for '点击屏幕继续' first...")
+            found = find_ocr(screenshot(), "继续", region=(0.2, 0.6, 0.8, 1.0))
+            if found:
+                print(f"  Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
+                return SettlementState.CONTINUE, found
+            print(f"  No '点击屏幕继续', tapping '本次通关时间' to advance...")
             tap(cleartime["cx"], cleartime["cy"], label="本次通关时间")
             time.sleep(1)
             continue
@@ -231,49 +271,19 @@ def step_wait_for_settlement() -> tuple[SettlementState, dict | None]:
             print(f"  '挑战' appeared directly, settlement already dismissed.")
             return SettlementState.CHALLENGE, None
         # TODO: replace center tap with YOLO-based "自动" button detection
-        h, w = img.shape[:2]
         cx, cy = w // 2, int(h * 0.98)
         elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
-        print(f"\r  Still battling... ({elapsed}s) tapping ({cx}, {cy})".ljust(70), end="", flush=True)
+        print(f"\r  Settlement loading... ({elapsed}s) tapping ({cx}, {cy})".ljust(70), end="", flush=True)
         subprocess.run(["adb", "-s", ADB_DEVICE, "shell", "input", "tap", str(cx), str(cy)])
         time.sleep(POLL_INTERVAL)
-    print(f"\n  ERROR: Battle timed out after {BATTLE_TIMEOUT}s.")
+    print(f"\n  ERROR: Settlement timed out after {BATTLE_TIMEOUT}s.")
     return SettlementState.TIMEOUT, None
-
-
-def ask_ai_for_help(img: np.ndarray) -> None:
-    print("  [AI] Asking Claude for help...")
-    _, buf = cv2.imencode(".png", img)
-    b64 = base64.b64encode(buf).decode()
-    client = anthropic.Anthropic()
-    message = client.messages.create(
-        model="claude-opus-4-7",
-        max_tokens=512,
-        messages=[
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "image",
-                        "source": {"type": "base64", "media_type": "image/png", "data": b64},
-                    },
-                    {
-                        "type": "text",
-                        "text": "这是阴阳师游戏的截图。自动化脚本在等待挑战按钮出现，但持续点击'继续'没有反应。请分析当前屏幕状态，简要说明现在游戏处于什么界面，以及脚本应该如何处理。",
-                    },
-                ],
-            }
-        ],
-    )
-    print(f"  [AI] {message.content[0].text}")
 
 
 def step_click_continue(found: dict) -> bool:
     tap(found["cx"], found["cy"], label="继续")
     print("  Waiting for '挑战' to reappear...")
     deadline = time.time() + CHALLENGE_TIMEOUT
-    ai_deadline = time.time() + CONTINUE_AI_TIMEOUT
-    ai_consulted = False
     while time.time() < deadline:
         img = screenshot()
 
@@ -283,9 +293,6 @@ def step_click_continue(found: dict) -> bool:
             return True
         still_there = find_ocr(img, "继续", region=(0.2, 0.6, 0.8, 1.0))
         if still_there:
-            if ENABLE_AI_HELP and not ai_consulted and time.time() > ai_deadline:
-                ask_ai_for_help(img)
-                ai_consulted = True
             print(f"  '点击屏幕继续' still visible, tapping again...")
             tap(still_there["cx"], still_there["cy"], label="继续")
             deadline = time.time() + CHALLENGE_TIMEOUT
@@ -305,7 +312,7 @@ def main():
     )
     args = parser.parse_args()
 
-    runs_label = "∞" if args.runs == 0 else str(args.runs)
+    runs_label = "ENDLESS" if args.runs == 0 else str(args.runs)
     print(f"Starting {runs_label} challenge run(s), battle duration: {args.battle_duration}s.\n")
 
     run = 0
@@ -340,7 +347,7 @@ def main():
                 return
 
         elapsed = time.time() - run_start
-        remaining = f"{args.runs - run}" if args.runs else "∞"
+        remaining = f"{args.runs - run}" if args.runs else "ENDLESS"
         print(f"\nRun {run} complete. Time: {elapsed:.1f}s | Remaining: {remaining}")
 
         if args.runs and run >= args.runs:

@@ -11,7 +11,6 @@ dependencies = [
     "easyocr>=1.7.2",
     "torch==2.11.0+cu128",
     "torchvision==0.26.0+cu128",
-    "anthropic>=0.97.0",
     "ultralytics>=8.4.46",
 ]
 requires-python = ">=3.13"
