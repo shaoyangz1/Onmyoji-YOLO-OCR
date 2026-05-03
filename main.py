@@ -1,7 +1,7 @@
 import argparse
 import subprocess
 import time
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 import cv2
 import numpy as np
 import easyocr
@@ -14,12 +14,17 @@ class SettlementState(StrEnum):
     TIMEOUT = "timeout"  # battle timed out
 
 
+class YoloClass(IntEnum):
+    CHALLENGE = 0
+    AUTO = 1
+
+
 ADB_DEVICE = "127.0.0.1:16384"
 POLL_INTERVAL = 1  # seconds between battle state checks
 BATTLE_TIMEOUT = 300  # seconds before giving up on a battle
 CHALLENGE_TIMEOUT = 120  # seconds to find 挑战 before aborting (adjust per dungeon)
 CONF = 0.3
-YOLO_MODEL_PATH = "models/challenge.pt"
+YOLO_MODEL_PATH = "models/multi.pt"
 YOLO_CONF = 0.5
 
 _reader = None
@@ -42,16 +47,21 @@ def get_yolo():
     return _yolo
 
 
-def find_challenge_yolo(img: np.ndarray) -> tuple[tuple[int, int], float] | None:
+def find_yolo(img: np.ndarray, class_id: YoloClass) -> tuple[tuple[int, int], float] | None:
     model = get_yolo()
     results = model(img, conf=YOLO_CONF, verbose=False)
     boxes = results[0].boxes
     if boxes is None or len(boxes) == 0:
         return None
-    best_idx = int(boxes.conf.argmax())
-    x1, y1, x2, y2 = boxes.xyxy[best_idx].tolist()
+    mask = boxes.cls.int() == class_id
+    if not mask.any():
+        return None
+    cls_conf = boxes.conf[mask]
+    cls_xyxy = boxes.xyxy[mask]
+    best_idx = int(cls_conf.argmax())
+    x1, y1, x2, y2 = cls_xyxy[best_idx].tolist()
     cx, cy = int((x1 + x2) / 2), int((y1 + y2) / 2)
-    return (cx, cy), float(boxes.conf[best_idx])
+    return (cx, cy), float(cls_conf[best_idx])
 
 
 def screenshot(retries: int = 3) -> np.ndarray:
@@ -149,11 +159,18 @@ def find_ocr(
 
 
 def _find_challenge(img: np.ndarray, log_prefix: str = "") -> tuple[int, int] | None:
-    result = find_challenge_yolo(img)
+    result = find_yolo(img, YoloClass.CHALLENGE)
     if result:
         pos, conf = result
         print(f"{log_prefix}  [YOLO] '挑战' detected @ {pos} conf={conf:.2f}")
         return pos
+    return None
+
+
+def _find_auto(img: np.ndarray) -> tuple[int, int] | None:
+    result = find_yolo(img, YoloClass.AUTO)
+    if result:
+        return result[0]
     return None
 
 
@@ -221,13 +238,12 @@ def step_click_challenge(last_pos: tuple[int, int] | None = None) -> tuple[int, 
 def step_wait_for_settlement() -> tuple[SettlementState, dict | None]:
     deadline = time.time() + BATTLE_TIMEOUT
 
-    print("  [OCR] Battle in progress, waiting for '自动' to disappear...")
+    print("  [YOLO] Battle in progress, waiting for '自动' to disappear...")
     while time.time() < deadline:
         img = screenshot()
-        img, results = ocr_screen(img)
-        shape = img.shape[:2]
-        auto = filter_ocr(results, shape, "动", region=(0.5, 0.8, 1.0, 1.0), conf=0.1)
-        if not auto:
+        if not _find_auto(img):
+            img, results = ocr_screen(img)
+            shape = img.shape[:2]
             found = filter_ocr(results, shape, "继续", region=(0.2, 0.6, 0.8, 1.0))
             if found:
                 print(f"\n  Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")

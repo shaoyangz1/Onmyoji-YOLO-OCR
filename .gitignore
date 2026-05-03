@@ -9,6 +9,11 @@ __pycache__/
 # YOLO training data (model kept, data excluded)
 data/
 yolo*.pt
+runs/
+
+# Debug snapshots and large external tools
+snapshot/
+tools/
 
 # Environment / tooling
 .python-version
