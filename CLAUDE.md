@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-`yys-ocr` automates repetitive dungeon runs in the Onmyoji (阴阳师) mobile game. It uses ADB to capture screenshots from an Android emulator, EasyOCR to detect Chinese/English UI text, and taps the screen via ADB to advance through the battle loop.
+`Onmyoji-YOLO-OCR` automates repetitive dungeon runs in the Onmyoji (阴阳师) mobile game. It captures screenshots from an Android emulator over ADB, uses a YOLO model to locate the 挑战 (challenge) button and EasyOCR to read settlement-screen Chinese text, then taps the screen via ADB to drive the battle loop.
 
 ## Commands
 
@@ -15,10 +15,11 @@ uv sync
 
 **Run the automation:**
 ```powershell
-uv run loop_activity.py --runs 300 --battle-duration 7
+uv run main.py                              # infinite loop
+uv run main.py --runs 50 --battle-duration 7
 ```
-- `--runs`: number of challenge loops (default 300)
-- `--battle-duration`: seconds to wait after clicking 挑战 before polling for settlement (default 7)
+- `--runs`: number of challenge loops (default `0` = infinite, exits when 挑战 attempts are exhausted)
+- `--battle-duration`: seconds to wait after clicking 挑战 before polling for settlement (default `5`)
 
 **Install/update dependencies:**
 ```powershell
@@ -28,36 +29,44 @@ uv remove <package>
 
 ## Architecture
 
-The entire codebase is `loop_activity.py`. There are no modules, packages, or tests.
+The entire codebase is `main.py`. There are no modules, packages, or tests.
 
 **Core loop** (inside `main()`):
-1. `step_click_challenge()` — finds and taps 挑战 (bottom-right region), dismisses any lingering settlement screens
-2. Sleep `battle_duration` seconds
-3. `step_wait_for_settlement()` — polls for 点击屏幕继续 (settlement) or 挑战 reappearing (meaning auto-dismiss happened); returns a `SettlementState`
-4. `step_click_continue()` — taps the settlement screen and waits for 挑战 to reappear, with optional Claude AI fallback if stuck
+1. `step_click_challenge(last_pos)` — taps the cached 挑战 position first if available, otherwise runs YOLO to locate it. After tapping, re-screens to confirm the button is gone; gives up after 3 consecutive unsuccessful taps (treated as "attempts exhausted, exit cleanly").
+2. Sleep `battle_duration` seconds.
+3. `step_wait_for_settlement()` — polls every `POLL_INTERVAL`s. Returns one of:
+   - `SettlementState.CONTINUE` — found 点击屏幕继续, with the OCR hit dict
+   - `SettlementState.CHALLENGE` — 挑战 reappeared on its own (auto-dismiss happened)
+   - `SettlementState.TIMEOUT` — `BATTLE_TIMEOUT` exceeded
+   While polling, it also taps 本次通关时间 to advance multi-page settlement screens, and falls back to tapping near the bottom of the screen to dismiss intermediate prompts. The presence of "自动" in the bottom-right region is treated as "battle still running."
+4. `step_click_continue(found)` — taps the settlement screen, then waits for 挑战 to reappear. Optional Claude AI fallback if stuck.
 
-**OCR pipeline** (`find_ocr()`):
-- Lazy-loads `easyocr.Reader(["ch_sim", "en"], gpu=True)` on first call
-- Detects `正在连接` (network reconnect) and retries in a loop until reconnected
-- Accepts a `region` tuple `(x0, y0, x1, y1)` as fractions of image dimensions to constrain the search area
-- Returns the highest-confidence match dict `{text, score, cx, cy}` or `None`
+**Detection pipeline**:
+- **YOLO** (`find_challenge_yolo`, `_find_challenge`): `ultralytics.YOLO` lazy-loaded from `YOLO_MODEL_PATH`. Used exclusively for 挑战 button detection. Returns the highest-confidence box center.
+- **OCR** (`find_ocr`): lazy-loads `easyocr.Reader(["ch_sim", "en"], gpu=True)`. Used for everything text-based (继续, 本次通关时间, 自动, 正在连接, 拒绝). Accepts an optional `region=(x0, y0, x1, y1)` tuple in fractional image coordinates to constrain the search. Two side effects baked into every call:
+  - If 正在连接 (network reconnect) is detected, it re-screens in a loop until reconnected.
+  - If 拒绝 (a "decline friend request" style dialog) appears in the lower 60% of the screen, it taps it and re-screens before returning.
 
-**ADB interface**: all device I/O goes through `subprocess.run(["adb", "-s", ADB_DEVICE, ...])`. The default device address `127.0.0.1:16384` targets MuMu emulator; change `ADB_DEVICE` at the top of the file for other emulators.
+**ADB interface**: all device I/O goes through `subprocess.run(["adb", "-s", ADB_DEVICE, ...])`. Default `ADB_DEVICE = "127.0.0.1:16384"` targets MuMu emulator. Two ADB call patterns:
+- `adb exec-out screencap -p` → raw PNG bytes on stdout, decoded with `cv2.imdecode`. The `screenshot()` helper retries 3× and only checks `result.stdout` (it does not surface stderr or returncode, so an offline device shows up as "Empty response").
+- `adb shell input tap X Y` for taps. `tap()` adds ±30px jitter.
 
-**Claude AI fallback** (`ask_ai_for_help()`): disabled by default (`ENABLE_AI_HELP = False`). When enabled, sends a base64-encoded PNG screenshot to `claude-opus-4-7` with a Chinese prompt asking what state the game is in, triggered after `CONTINUE_AI_TIMEOUT` seconds of being stuck on the settlement screen.
+**Claude AI fallback** (`ask_ai_for_help`): disabled by default (`ENABLE_AI_HELP = False`). When enabled, sends a base64-encoded PNG screenshot to `claude-opus-4-7` with a Chinese prompt asking what state the game is in. Triggered after `CONTINUE_AI_TIMEOUT` seconds of being stuck on the settlement screen.
 
 ## Key Constants
 
 | Constant | Default | Purpose |
 |---|---|---|
 | `ADB_DEVICE` | `127.0.0.1:16384` | Emulator ADB address |
-| `POLL_INTERVAL` | 3s | Frequency of battle state checks |
+| `POLL_INTERVAL` | 1s | Frequency of battle state checks |
 | `BATTLE_TIMEOUT` | 300s | Max time to wait for a battle to end |
-| `CHALLENGE_TIMEOUT` | 120s | Max time to find the 挑战 button |
+| `CHALLENGE_TIMEOUT` | 120s | Max time to find/dismiss 挑战 |
 | `CONTINUE_AI_TIMEOUT` | 120s | Seconds stuck before AI assist triggers |
 | `ENABLE_AI_HELP` | `False` | Enable Claude AI screenshot analysis |
 | `CONF` | 0.3 | Minimum OCR confidence threshold |
+| `YOLO_MODEL_PATH` | `models/challenge.pt` | Trained challenge detector weights |
+| `YOLO_CONF` | 0.5 | Minimum YOLO detection confidence |
 
 ## Dependencies
 
-Torch is pulled from the PyTorch CUDA 12.8 index (configured in `pyproject.toml` under `[tool.uv.sources]`). Running `uv sync` without GPU drivers will fail for the torch/torchvision packages.
+Torch is pulled from the PyTorch CUDA 12.8 index (configured in `pyproject.toml` under `[tool.uv.sources]`). Both EasyOCR and Ultralytics initialize on the GPU; running `uv sync` without CUDA-capable GPU drivers will fail for the torch/torchvision packages.

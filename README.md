@@ -32,7 +32,7 @@ uv run main.py --runs 50 --battle-duration 7
 ## 工作原理
 
 1. **点击挑战**：YOLO 模型（`models/challenge.pt`）检测挑战按钮并点击，成功坐标缓存供下次直接使用
-2. **等待结算**：轮询识别"妖"字判断战斗进行中，检测到"点击屏幕继续"或"本次通关时间"时进入下一步
+2. **等待结算**：轮询识别"自动"字判断战斗进行中，检测到"点击屏幕继续"或"本次通关时间"时进入下一步；过程中自动点穿"拒绝"等弹窗，遇到"正在连接"时等待重连
 3. **点击继续**：点击结算画面，等待挑战按钮重新出现，完成一轮循环
 
 ## 其他配置
@@ -40,6 +40,8 @@ uv run main.py --runs 50 --battle-duration 7
 修改 `main.py` 顶部常量：
 
 ```python
-ADB_DEVICE = "127.0.0.1:16384"  # 模拟器 ADB 地址
-YOLO_CONF = 0.5                  # YOLO 检测置信度阈值
+ADB_DEVICE = "127.0.0.1:16384"  # 模拟器 ADB 地址（按 adb devices 输出调整）
+YOLO_CONF = 0.5                 # YOLO 检测置信度阈值
+CONF = 0.3                      # OCR 最低置信度
+ENABLE_AI_HELP = False          # 卡在结算页面 120s 后调用 Claude 分析画面
 ```

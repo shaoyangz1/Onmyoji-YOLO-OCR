@@ -11,7 +11,7 @@ from ultralytics import YOLO
 
 
 class SettlementState(StrEnum):
-    CONTINUE = "continue"  # '点击屏幕继续' found, needs tapping
+    CONTINUE = "continue"  # '继续' found, needs tapping
     CHALLENGE = "challenge"  # '挑战' appeared directly, settlement already dismissed
     TIMEOUT = "timeout"  # battle timed out
 
@@ -184,10 +184,10 @@ def step_click_challenge(last_pos: tuple[int, int] | None = None) -> tuple[int, 
             print("  '挑战' still visible, retrying tap...")
             continue
 
-        settlement = find_ocr(img, "点击屏幕继续", region=(0.2, 0.6, 0.8, 1.0))
+        settlement = find_ocr(img, "继续", region=(0.2, 0.6, 0.8, 1.0))
         if settlement:
             print(f"  Found '点击屏幕继续' @ ({settlement['cx']}, {settlement['cy']}), tapping to clear...")
-            tap(settlement["cx"], settlement["cy"], label="点击屏幕继续")
+            tap(settlement["cx"], settlement["cy"], label="继续")
             time.sleep(2)
             tapped = False
             deadline = time.time() + CHALLENGE_TIMEOUT
@@ -211,13 +211,13 @@ def step_wait_for_settlement() -> tuple[SettlementState, dict | None]:
     while time.time() < deadline:
         img = screenshot()
 
-        auto = find_ocr(img, "妖", region=(0.5, 0.8, 1.0, 1.0), conf=0.1)
+        auto = find_ocr(img, "动", region=(0.5, 0.8, 1.0, 1.0), conf=0.1)
         if auto:
             elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
-            print(f"\r  '妖' visible, battle in progress... ({elapsed}s elapsed)".ljust(70), end="", flush=True)
+            print(f"\r  '自动' visible, battle in progress... ({elapsed}s elapsed)".ljust(70), end="", flush=True)
             time.sleep(POLL_INTERVAL)
             continue
-        found = find_ocr(img, "点击屏幕继续", region=(0.2, 0.6, 0.8, 1.0))
+        found = find_ocr(img, "继续", region=(0.2, 0.6, 0.8, 1.0))
         if found:
             print(f"\n  Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
             return SettlementState.CONTINUE, found
@@ -230,8 +230,9 @@ def step_wait_for_settlement() -> tuple[SettlementState, dict | None]:
         if _find_challenge(img, log_prefix="\n"):
             print(f"  '挑战' appeared directly, settlement already dismissed.")
             return SettlementState.CHALLENGE, None
+        # TODO: replace center tap with YOLO-based "自动" button detection
         h, w = img.shape[:2]
-        cx, cy = w // 2, int(h * 0.9)
+        cx, cy = w // 2, int(h * 0.98)
         elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
         print(f"\r  Still battling... ({elapsed}s) tapping ({cx}, {cy})".ljust(70), end="", flush=True)
         subprocess.run(["adb", "-s", ADB_DEVICE, "shell", "input", "tap", str(cx), str(cy)])
@@ -258,7 +259,7 @@ def ask_ai_for_help(img: np.ndarray) -> None:
                     },
                     {
                         "type": "text",
-                        "text": "这是阴阳师游戏的截图。自动化脚本在等待挑战按钮出现，但持续点击'点击屏幕继续'没有反应。请分析当前屏幕状态，简要说明现在游戏处于什么界面，以及脚本应该如何处理。",
+                        "text": "这是阴阳师游戏的截图。自动化脚本在等待挑战按钮出现，但持续点击'继续'没有反应。请分析当前屏幕状态，简要说明现在游戏处于什么界面，以及脚本应该如何处理。",
                     },
                 ],
             }
@@ -268,7 +269,7 @@ def ask_ai_for_help(img: np.ndarray) -> None:
 
 
 def step_click_continue(found: dict) -> bool:
-    tap(found["cx"], found["cy"], label="点击屏幕继续")
+    tap(found["cx"], found["cy"], label="继续")
     print("  Waiting for '挑战' to reappear...")
     deadline = time.time() + CHALLENGE_TIMEOUT
     ai_deadline = time.time() + CONTINUE_AI_TIMEOUT
@@ -280,13 +281,13 @@ def step_click_continue(found: dict) -> bool:
         if challenge_pos:
             print(f"  '挑战' confirmed @ {challenge_pos}, page ready.")
             return True
-        still_there = find_ocr(img, "点击屏幕继续", region=(0.2, 0.6, 0.8, 1.0))
+        still_there = find_ocr(img, "继续", region=(0.2, 0.6, 0.8, 1.0))
         if still_there:
             if ENABLE_AI_HELP and not ai_consulted and time.time() > ai_deadline:
                 ask_ai_for_help(img)
                 ai_consulted = True
             print(f"  '点击屏幕继续' still visible, tapping again...")
-            tap(still_there["cx"], still_there["cy"], label="点击屏幕继续")
+            tap(still_there["cx"], still_there["cy"], label="继续")
             deadline = time.time() + CHALLENGE_TIMEOUT
         time.sleep(1)
     print(f"  WARNING: '挑战' did not reappear within {CHALLENGE_TIMEOUT}s of last tap.")
