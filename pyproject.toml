@@ -12,8 +12,9 @@ dependencies = [
     "torch==2.11.0+cu128",
     "torchvision==0.26.0+cu128",
     "ultralytics>=8.4.46",
+    "pydantic-settings>=2.14.0",
 ]
-requires-python = ">=3.13"
+requires-python = ">=3.13,<3.14"
 license = {text = "MIT"}
 
 [project.scripts]
@@ -41,4 +42,13 @@ explicit = true
 [dependency-groups]
 dev = [
     "black>=26.3.1",
+    "isort>=8.0.1",
 ]
+
+[tool.black]
+target-version = ["py313"]
+line-length = 120
+
+[tool.isort]
+profile = "black"
+line_length = 120
