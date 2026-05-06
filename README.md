@@ -4,8 +4,8 @@
 
 ## 环境要求
 
-- Python 3.13+
-- CUDA 12.8（PyTorch GPU 推理）
+- Python 3.13（pyproject 锁定 `>=3.13,<3.14`）
+- CUDA 12.8（PyTorch GPU 推理；EasyOCR、Ultralytics 均在 GPU 上初始化）
 - ADB 已连接模拟器（默认 MuMu，地址 `127.0.0.1:16384`）
 - [uv](https://github.com/astral-sh/uv) 包管理器
 
@@ -31,19 +31,49 @@ uv run main.py --runs 50 --battle-duration 7
 
 ## 工作原理
 
-1. **点击挑战**：多类 YOLO 模型（`models/multi.pt`）检测挑战按钮并点击，成功坐标缓存供下次直接使用
+1. **点击挑战**：多类 YOLO 模型（`yolo/multi.pt`）检测挑战按钮并点击，成功坐标缓存供下次直接使用
 2. **等待结算**：先用 YOLO 轮询"自动"按钮判断战斗进行中，"自动"消失后改用 OCR 检测"点击屏幕继续"或"本次通关时间"；过程中自动点穿"拒绝"等弹窗，遇到"正在连接"时等待重连
 3. **点击继续**：点击结算画面，等待挑战按钮（YOLO）重新出现，完成一轮循环
 
-## 其他配置
+## 项目结构
 
-修改 `main.py` 顶部常量：
+```
+main.py        # OnmyojiBot 类与 CLI 入口（编排层）
+settings.py    # pydantic-settings 配置（支持 .env / 环境变量覆盖）
+lib/
+  adb.py       # AdbClient：连接 / 截屏 / 点击
+  yolo.py     # YoloDetector：多类按钮检测
+  ocr.py       # OcrReader：EasyOCR 包装 + 结果筛选
+  models.py    # SettlementState、YoloClass 枚举
+yolo/
+  multi.pt     # 多类 YOLO 权重（挑战 + 自动）
+```
+
+## 配置
+
+运行时配置集中在 `settings.py`，所有字段都可通过 `YYS_` 前缀的环境变量或根目录 `.env`（模板：`.env.example`）覆盖：
+
+| 配置项 | 环境变量 | 默认值 | 说明 |
+|---|---|---|---|
+| `adb_device` | `YYS_ADB_DEVICE` | `127.0.0.1:16384` | 模拟器 ADB 地址 |
+| `adb_retries` | `YYS_ADB_RETRIES` | `3` | ADB 连接 / 截屏失败重试次数 |
+| `yolo_model_path` | `YYS_YOLO_MODEL_PATH` | `yolo/multi.pt` | 多类 YOLO 权重路径 |
+| `yolo_conf` | `YYS_YOLO_CONF` | `0.5` | YOLO 检测置信度阈值 |
+| `ocr_conf` | `YYS_OCR_CONF` | `0.3` | OCR 文本识别置信度阈值 |
+
+副本相关的循环参数（按副本调整，不属于环境配置）写在 `main.py` 顶部：
 
 ```python
-ADB_DEVICE = "127.0.0.1:16384"  # 模拟器 ADB 地址（按 adb devices 输出调整）
-YOLO_MODEL_PATH = "models/multi.pt"  # 多类 YOLO 权重（挑战 + 自动）
-YOLO_CONF = 0.5                 # YOLO 检测置信度阈值
-CONF = 0.3                      # OCR 最低置信度
-BATTLE_TIMEOUT = 300            # 单战斗最长等待秒数
-CHALLENGE_TIMEOUT = 120         # 寻找 / 消除挑战按钮的最长等待秒数
+POLL_INTERVAL = 0.5      # 战斗状态轮询间隔（秒）
+BATTLE_TIMEOUT = 300     # 单次战斗等待结算最长时间（秒，按阶段独立计算）
+CHALLENGE_TIMEOUT = 120  # 定位 / 关闭"挑战"按钮最长时间（秒）
+```
+
+## 开发
+
+代码格式 / 排序工具在 `dev` 依赖组（line-length 120）：
+
+```powershell
+uv run black .
+uv run isort .
 ```

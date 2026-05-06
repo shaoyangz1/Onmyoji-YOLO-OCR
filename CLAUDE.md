@@ -27,11 +27,29 @@ uv add <package>
 uv remove <package>
 ```
 
+**Format / lint** (dev group):
+```powershell
+uv run black .
+uv run isort .
+```
+
 ## Architecture
 
-The entire codebase is `main.py`. There are no modules, packages, or tests.
+```
+main.py              # OnmyojiBot class + CLI entry point (the orchestration layer)
+settings.py          # pydantic-settings Settings (env-overridable, prefix YYS_)
+lib/
+  adb.py             # AdbClient — connect / screenshot / tap
+  yolo.py            # YoloDetector — multi-class button detection
+  ocr.py             # OcrReader — EasyOCR wrapper + result filter
+  models.py          # SettlementState (StrEnum), YoloClass (IntEnum)
+yolo/
+  multi.pt           # multi-class YOLO weights (挑战 + 自动)
+```
 
-**Core loop** (inside `main()`):
+`OnmyojiBot.__init__` instantiates `AdbClient`, `YoloDetector`, `OcrReader` once at startup — any failure (offline emulator, missing weights, GPU unavailable) raises immediately.
+
+**Core loop** (`OnmyojiBot.run`):
 1. `step_click_challenge(last_pos)` — taps the cached 挑战 position first if available, otherwise runs YOLO to locate it. After tapping, re-screens to confirm the button is gone; gives up after 3 consecutive unsuccessful taps (treated as "attempts exhausted, exit cleanly").
 2. Sleep `battle_duration` seconds.
 3. `step_wait_for_settlement()` — runs in two phases, each bounded by `BATTLE_TIMEOUT`:
@@ -44,28 +62,38 @@ The entire codebase is `main.py`. There are no modules, packages, or tests.
 4. `step_click_continue(found)` — taps the settlement screen, then waits for 挑战 to reappear via YOLO. Re-taps 继续 if it's still visible.
 
 **Detection pipeline**:
-- **YOLO** (`find_yolo`, plus `_find_challenge` / `_find_auto` helpers): `ultralytics.YOLO` lazy-loaded from `YOLO_MODEL_PATH` (`models/multi.pt`). The model is multi-class — class IDs are defined in the `YoloClass` IntEnum (`CHALLENGE = 0`, `AUTO = 1`). `find_yolo(img, class_id)` returns the highest-confidence box center for the requested class, or `None`.
-- **OCR**: split into three layers:
-  - `ocr_screen(img)` — lazy-loads `easyocr.Reader(["ch_sim", "en"], gpu=True)`, runs OCR, and bakes in two side effects: (a) if 正在连接 is detected it re-screens in a loop until reconnected; (b) if 拒绝 appears in the lower 60% center region it taps it and re-screens. Returns `(possibly_updated_img, results)`.
-  - `filter_ocr(results, img_shape, target, conf, region)` — pure filter over an existing results list; supports an optional `region=(x0, y0, x1, y1)` tuple in fractional image coordinates.
-  - `find_ocr(img, target, conf, region)` — convenience wrapper that calls `ocr_screen` then `filter_ocr`. Use this for one-shot lookups; use `ocr_screen` + multiple `filter_ocr` calls when you need several queries against the same screen.
+- **YOLO** (`lib/yolo.py`): `YoloDetector.find(img, class_id)` returns `((cx, cy), conf)` for the highest-confidence box of the requested class, or `None`. The model is multi-class — class IDs are defined in the `YoloClass` IntEnum (`CHALLENGE = 0`, `AUTO = 1`). `find_challenge` / `find_auto` are convenience wrappers used throughout `OnmyojiBot`; `find_challenge` also prints a `[YOLO]` log line when it hits.
+- **OCR** (`lib/ocr.py`): split into two layers:
+  - `OcrReader.filter(results, img_shape, target, conf, region)` — pure filter over an existing results list; supports an optional `region=(x0, y0, x1, y1)` tuple in fractional image coordinates and returns `{text, score, cx, cy}` or `None`.
+  - `OcrReader.find(img, target, conf, region)` — convenience wrapper that runs OCR then `filter`. Stateless; does NOT handle game-side popups.
+- **Popup handling** (`OnmyojiBot._screen`): the bot owns the game-loop side effects. `_screen(img)` runs OCR and bakes in: (a) if 正在连接 is detected it re-screens in a loop until reconnected; (b) if 拒绝 appears in the lower 60% center region it taps it and re-screens. Returns `(possibly_updated_img, results)`. `OnmyojiBot._find` is the one-shot wrapper around `_screen` + `OcrReader.filter`. Use `_screen` directly when you need several `filter` queries against the same screen.
 
-**ADB interface**: all device I/O goes through `subprocess.run(["adb", "-s", ADB_DEVICE, ...])`. Default `ADB_DEVICE = "127.0.0.1:16384"` targets MuMu emulator. `main()` calls `ensure_adb_connected()` at startup, which scans `adb devices` for `ADB_DEVICE` in `device` state and runs `adb connect` up to 3× before raising. All `subprocess.run` calls that capture text use `encoding="utf-8", errors="replace"` to avoid Windows GBK decode errors on adb daemon output. Two ADB call patterns:
-- `adb exec-out screencap -p` → raw PNG bytes on stdout, decoded with `cv2.imdecode`. The `screenshot()` helper retries 3× and only checks `result.stdout` (it does not surface stderr or returncode, so an offline device shows up as "Empty response").
-- `adb shell input tap X Y` for taps. `tap()` adds ±30px jitter.
+**ADB interface** (`lib/adb.py`): all device I/O goes through `subprocess.run(["adb", "-s", self.device, ...])`. `AdbClient.__init__` calls `_ensure_connected()`, which scans `adb devices` for `self.device` in `device` state and runs `adb connect` up to `retries` times before raising. All `subprocess.run` calls that capture text use `encoding="utf-8", errors="replace"` to avoid Windows GBK decode errors on adb daemon output. Two ADB call patterns:
+- `adb exec-out screencap -p` → raw PNG bytes on stdout, decoded with `cv2.imdecode`. `screenshot()` retries `retries` times and only checks `result.stdout` (it does not surface stderr or returncode, so an offline device shows up as "Empty response").
+- `adb shell input tap X Y` for taps. `tap()` adds ±30px jitter by default (pass `jitter=0` to disable).
 
-## Key Constants
+## Configuration
+
+Runtime config lives in `settings.py` (pydantic-settings). All fields can be overridden by environment variables with the `YYS_` prefix or by entries in a `.env` file at the repo root (template: `.env.example`).
+
+| Setting | Env var | Default | Purpose |
+|---|---|---|---|
+| `adb_device` | `YYS_ADB_DEVICE` | `127.0.0.1:16384` | Emulator ADB address |
+| `adb_retries` | `YYS_ADB_RETRIES` | `3` | Connect / screenshot retry count |
+| `yolo_model_path` | `YYS_YOLO_MODEL_PATH` | `yolo/multi.pt` | Multi-class YOLO weights |
+| `yolo_conf` | `YYS_YOLO_CONF` | `0.5` | YOLO detection threshold |
+| `ocr_conf` | `YYS_OCR_CONF` | `0.3` | EasyOCR confidence threshold |
+
+Loop timing constants live in `main.py` (top of file) since they're tuned per-dungeon, not per-environment:
 
 | Constant | Default | Purpose |
 |---|---|---|
-| `ADB_DEVICE` | `127.0.0.1:16384` | Emulator ADB address |
-| `POLL_INTERVAL` | 0.5s | Frequency of battle state checks |
-| `BATTLE_TIMEOUT` | 300s | Max time to wait for a battle to end (applied per phase) |
-| `CHALLENGE_TIMEOUT` | 120s | Max time to find/dismiss 挑战 |
-| `CONF` | 0.3 | Minimum OCR confidence threshold |
-| `YOLO_MODEL_PATH` | `models/multi.pt` | Multi-class YOLO weights (挑战 + 自动) |
-| `YOLO_CONF` | 0.5 | Minimum YOLO detection confidence |
+| `POLL_INTERVAL` | `0.5` | Frequency of battle state checks |
+| `BATTLE_TIMEOUT` | `300` | Max time to wait for a battle to end (applied per phase) |
+| `CHALLENGE_TIMEOUT` | `120` | Max time to find / dismiss 挑战 |
 
 ## Dependencies
 
-Torch is pulled from the PyTorch CUDA 12.8 index (configured in `pyproject.toml` under `[tool.uv.sources]`). Both EasyOCR and Ultralytics initialize on the GPU; running `uv sync` without CUDA-capable GPU drivers will fail for the torch/torchvision packages.
+Torch is pulled from the PyTorch CUDA 12.8 index (configured in `pyproject.toml` under `[tool.uv.sources]`). Both EasyOCR and Ultralytics initialize on the GPU; running `uv sync` without CUDA-capable GPU drivers will fail for the torch/torchvision packages. Python is pinned to `>=3.13,<3.14`.
+
+Dev tools (`black`, `isort`) live in the `dev` dependency group; both are configured in `pyproject.toml` (line length 120, isort `profile = "black"`).
