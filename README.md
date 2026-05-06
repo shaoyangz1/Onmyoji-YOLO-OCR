@@ -4,9 +4,11 @@
 
 ## 环境要求
 
-- Python 3.13（pyproject 锁定 `>=3.13,<3.14`）
-- CUDA 12.8（PyTorch GPU 推理；EasyOCR、Ultralytics 均在 GPU 上初始化）
-- ADB 已连接模拟器（默认 MuMu，地址 `127.0.0.1:16384`）
+- Python（`>=3.12,<3.14`）
+  - **Windows / Linux**：建议 3.13，配合 CUDA 12.8 PyTorch GPU 推理
+  - **Intel Mac**（仅开发安装）：固定 3.12 + PyPI torch 2.2.x，不跑 GPU
+- CUDA 12.8（仅 Windows / Linux 运行时;EasyOCR、Ultralytics 均在 GPU 上初始化)
+- ADB 已连接模拟器（默认 MuMu,地址 `127.0.0.1:16384`)
 - [uv](https://github.com/astral-sh/uv) 包管理器
 
 ## 安装
@@ -42,12 +44,14 @@ main.py        # OnmyojiBot 类与 CLI 入口（编排层）
 settings.py    # pydantic-settings 配置（支持 .env / 环境变量覆盖）
 lib/
   adb.py       # AdbClient：连接 / 截屏 / 点击
-  yolo.py     # YoloDetector：多类按钮检测
-  ocr.py       # OcrReader：EasyOCR 包装 + 结果筛选
+  yolo.py      # YoloDetector：多类按钮检测
+  ocr.py       # OcrReader：EasyOCR 包装 + 结果筛选 + 模板匹配回退
   models.py    # SettlementState、YoloClass 枚举
 yolo/
   multi.pt     # 多类 YOLO 权重（挑战 + 自动）
 ```
+
+> `OcrReader.find_template(img, template, conf, region)` 用 OpenCV `TM_CCOEFF_NORMED` 在截图中匹配模板,返回与 `find` 同形的 `{score, cx, cy}`,设计为 YOLO 找不到挑战按钮时的回退方案。已就绪但尚未接入主循环。
 
 ## 配置
 

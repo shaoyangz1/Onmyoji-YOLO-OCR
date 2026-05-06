@@ -63,9 +63,10 @@ yolo/
 
 **Detection pipeline**:
 - **YOLO** (`lib/yolo.py`): `YoloDetector.find(img, class_id)` returns `((cx, cy), conf)` for the highest-confidence box of the requested class, or `None`. The model is multi-class — class IDs are defined in the `YoloClass` IntEnum (`CHALLENGE = 0`, `AUTO = 1`). `find_challenge` / `find_auto` are convenience wrappers used throughout `OnmyojiBot`; `find_challenge` also prints a `[YOLO]` log line when it hits.
-- **OCR** (`lib/ocr.py`): split into two layers:
+- **OCR** (`lib/ocr.py`): split into three methods:
   - `OcrReader.filter(results, img_shape, target, conf, region)` — pure filter over an existing results list; supports an optional `region=(x0, y0, x1, y1)` tuple in fractional image coordinates and returns `{text, score, cx, cy}` or `None`.
   - `OcrReader.find(img, target, conf, region)` — convenience wrapper that runs OCR then `filter`. Stateless; does NOT handle game-side popups.
+  - `OcrReader.find_template(img, template, conf, region)` — OpenCV `TM_CCOEFF_NORMED` template match (no OCR involved). Returns the same `{score, cx, cy}` shape as `find`, designed as a fallback for when YOLO fails to locate the 挑战 button. `region` and `conf` semantics match `find` (fractional coords; `conf=None` falls back to `self.conf` — note that default is OCR-tuned at `0.3`, so callers usually want to pass a higher threshold like `0.9`). Currently exposed but **not yet wired into `OnmyojiBot`**.
 - **Popup handling** (`OnmyojiBot._screen`): the bot owns the game-loop side effects. `_screen(img)` runs OCR and bakes in: (a) if 正在连接 is detected it re-screens in a loop until reconnected; (b) if 拒绝 appears in the lower 60% center region it taps it and re-screens. Returns `(possibly_updated_img, results)`. `OnmyojiBot._find` is the one-shot wrapper around `_screen` + `OcrReader.filter`. Use `_screen` directly when you need several `filter` queries against the same screen.
 
 **ADB interface** (`lib/adb.py`): all device I/O goes through `subprocess.run(["adb", "-s", self.device, ...])`. `AdbClient.__init__` calls `_ensure_connected()`, which scans `adb devices` for `self.device` in `device` state and runs `adb connect` up to `retries` times before raising. All `subprocess.run` calls that capture text use `encoding="utf-8", errors="replace"` to avoid Windows GBK decode errors on adb daemon output. Two ADB call patterns:
@@ -94,6 +95,8 @@ Loop timing constants live in `main.py` (top of file) since they're tuned per-du
 
 ## Dependencies
 
-Torch is pulled from the PyTorch CUDA 12.8 index (configured in `pyproject.toml` under `[tool.uv.sources]`). Both EasyOCR and Ultralytics initialize on the GPU; running `uv sync` without CUDA-capable GPU drivers will fail for the torch/torchvision packages. Python is pinned to `>=3.13,<3.14`.
+Python is pinned to `>=3.12,<3.14`. Torch resolution is platform-conditional in `pyproject.toml`:
+- **Windows / Linux** (the only supported runtime targets): `torch>=2.11.0` + `torchvision>=0.26.0` from the PyTorch CUDA 12.8 index (`[tool.uv.sources]` markers `sys_platform == 'linux' or sys_platform == 'win32'`). EasyOCR and Ultralytics both initialize on the GPU; `uv sync` without CUDA-capable GPU drivers will fail here.
+- **Intel Mac** (development install only, not a runtime target): `torch>=2.2.2,<2.3` + `torchvision>=0.17.2,<0.18` resolved from PyPI (no CUDA). Used so the codebase is editable on a Mac; the bot itself can't run there because it needs an emulator + GPU.
 
-Dev tools (`black`, `isort`) live in the `dev` dependency group; both are configured in `pyproject.toml` (line length 120, isort `profile = "black"`).
+Dev tools (`black`, `isort`) live in the `dev` dependency group; both are configured in `pyproject.toml` (line length 120, isort `profile = "black"`, black `target-version = ["py312", "py313"]`).
