@@ -42,7 +42,7 @@ lib/
   adb.py             # AdbClient — connect / screenshot / tap
   yolo.py            # YoloDetector — multi-class button detection
   ocr.py             # OcrReader — EasyOCR wrapper + result filter
-  models.py          # SettlementState (StrEnum), YoloClass (IntEnum)
+  models.py          # SettlementState (StrEnum), YoloEnum (IntEnum)
 yolo/
   multi.pt           # multi-class YOLO weights (挑战 + 自动)
 ```
@@ -62,7 +62,7 @@ yolo/
 4. `step_click_continue(found)` — taps the settlement screen, then waits for 挑战 to reappear via YOLO. Re-taps 继续 if it's still visible.
 
 **Detection pipeline**:
-- **YOLO** (`lib/yolo.py`): `YoloDetector.find(img, class_id)` returns `((cx, cy), conf)` for the highest-confidence box of the requested class, or `None`. The model is multi-class — class IDs are defined in the `YoloClass` IntEnum (`CHALLENGE = 0`, `AUTO = 1`). `find_challenge` / `find_auto` are convenience wrappers used throughout `OnmyojiBot`; `find_challenge` also prints a `[YOLO]` log line when it hits.
+- **YOLO** (`lib/yolo.py`): `YoloDetector.find(img, class_id)` returns `((cx, cy), conf)` for the highest-confidence box of the requested class, or `None`. The model is multi-class — class IDs are defined in the `YoloEnum` IntEnum (`CHALLENGE = 0`, `AUTO = 1`). `find_challenge` / `find_auto` are convenience wrappers used throughout `OnmyojiBot`; `find_challenge` also prints a `[YOLO]` log line when it hits.
 - **OCR** (`lib/ocr.py`): split into three methods:
   - `OcrReader.filter(results, img_shape, target, conf, region)` — pure filter over an existing results list; supports an optional `region=(x0, y0, x1, y1)` tuple in fractional image coordinates and returns `{text, score, cx, cy}` or `None`.
   - `OcrReader.find(img, target, conf, region)` — convenience wrapper that runs OCR then `filter`. Stateless; does NOT handle game-side popups.

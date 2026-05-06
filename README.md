@@ -46,7 +46,7 @@ lib/
   adb.py       # AdbClient：连接 / 截屏 / 点击
   yolo.py      # YoloDetector：多类按钮检测
   ocr.py       # OcrReader：EasyOCR 包装 + 结果筛选 + 模板匹配回退
-  models.py    # SettlementState、YoloClass 枚举
+  models.py    # SettlementState、YoloEnum 枚举
 yolo/
   multi.pt     # 多类 YOLO 权重（挑战 + 自动）
 ```

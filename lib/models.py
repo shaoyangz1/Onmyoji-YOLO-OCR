@@ -9,7 +9,7 @@ class SettlementState(StrEnum):
     TIMEOUT = "timeout"  # battle timed out
 
 
-class YoloClass(IntEnum):
+class YoloEnum(IntEnum):
     """多类 YOLO 模型的 class index,值必须与训练 dataset YAML 中的顺序保持一致。"""
 
     CHALLENGE = 0  # '挑战'

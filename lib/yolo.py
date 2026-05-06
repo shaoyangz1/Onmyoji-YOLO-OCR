@@ -1,7 +1,7 @@
 import numpy as np
 from ultralytics import YOLO
 
-from lib.models import YoloClass
+from lib.models import YoloEnum
 from settings import settings
 
 
@@ -19,7 +19,7 @@ class YoloDetector:
         self.conf = conf
 
     def find(
-        self, img: np.ndarray, class_id: YoloClass, conf: float | None = None
+        self, img: np.ndarray, class_id: YoloEnum, conf: float | None = None
     ) -> tuple[tuple[int, int], float] | None:
         """在图中检测指定 class_id,返回置信度最高框的中心点与分数,无匹配返回 None;`conf=None` 时用 `self.conf`。"""
         threshold = self.conf if conf is None else conf
@@ -41,7 +41,7 @@ class YoloDetector:
         self, img: np.ndarray, conf: float | None = None, log_prefix: str = ""
     ) -> tuple[int, int] | None:
         """YOLO 检测 '挑战' 按钮,命中时打印日志并返回中心点;`conf=None` 时用 `self.conf`。"""
-        result = self.find(img, YoloClass.CHALLENGE, conf)
+        result = self.find(img, YoloEnum.CHALLENGE, conf)
         if result:
             pos, conf = result
             print(f"{log_prefix}  [YOLO] '挑战' detected @ {pos} conf={conf:.2f}")
@@ -50,7 +50,7 @@ class YoloDetector:
 
     def find_auto(self, img: np.ndarray, conf: float | None = None) -> tuple[int, int] | None:
         """YOLO 检测 '自动' 按钮,只返回中心点(战斗中持续可见即代表未结算);`conf=None` 时用 `self.conf`。"""
-        result = self.find(img, YoloClass.AUTO, conf)
+        result = self.find(img, YoloEnum.AUTO, conf)
         if result:
             return result[0]
         return None
