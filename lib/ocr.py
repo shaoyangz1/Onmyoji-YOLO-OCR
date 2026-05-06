@@ -1,3 +1,4 @@
+import cv2
 import easyocr
 import numpy as np
 
@@ -49,3 +50,37 @@ class OcrReader:
         """对 img 跑 OCR,返回包含 `target` 子串的最高分匹配(无则 None);`conf=None` 时用 `self.conf`。"""
         results = self.reader.readtext(img)
         return self.filter(results, img.shape[:2], target, conf, region)
+
+    def find_template(
+        self,
+        img: np.ndarray,
+        template: np.ndarray,
+        conf: float | None = None,
+        region: tuple[float, float, float, float] | None = None,
+    ) -> dict | None:
+        """在 img 中模板匹配 template(TM_CCOEFF_NORMED),返回 `{score, cx, cy}` 或 None;`conf=None` 时用 `self.conf`,region 用图像分数坐标限定搜索范围。"""
+        threshold = self.conf if conf is None else conf
+        h, w = img.shape[:2]
+        th, tw = template.shape[:2]
+
+        if region is not None:
+            x0, y0, x1, y1 = region
+            rx0, ry0 = int(w * x0), int(h * y0)
+            rx1, ry1 = int(w * x1), int(h * y1)
+            roi = img[ry0:ry1, rx0:rx1]
+        else:
+            roi = img
+            rx0, ry0 = 0, 0
+
+        if roi.shape[0] < th or roi.shape[1] < tw:
+            return None
+
+        result = cv2.matchTemplate(roi, template, cv2.TM_CCOEFF_NORMED)
+        _, max_val, _, max_loc = cv2.minMaxLoc(result)
+
+        if max_val < threshold:
+            return None
+
+        cx = rx0 + max_loc[0] + tw // 2
+        cy = ry0 + max_loc[1] + th // 2
+        return {"score": float(max_val), "cx": int(cx), "cy": int(cy)}
