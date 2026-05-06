@@ -1,6 +1,6 @@
 [project]
 name = "yolo-ocr"
-version = "0.1.0"
+version = "0.2.0"
 description = "Onmyoji game UI automation via YOLO and EasyOCR, managed with uv"
 authors = [
     {name = "shaoyangzi", email = "shaoyangz1@163.com"},
