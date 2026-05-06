@@ -145,11 +145,11 @@ class OnmyojiBot:
                     print(f"\n  '本次通关时间' detected, exiting battle phase.")
                     break
                 elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
-                print(f"\r  '自动' missed but no settlement signs, treating as battle in progress... ({elapsed}s)".ljust(70), end="", flush=True)
+                print(f"\r  '自动' missed but no settlement signs, treating as battle in progress... ({elapsed}s)".ljust(80), end="", flush=True)
                 time.sleep(POLL_INTERVAL)
                 continue
             elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
-            print(f"\r  '自动' visible, battle in progress... ({elapsed}s elapsed)".ljust(70), end="", flush=True)
+            print(f"\r  '自动' visible, battle in progress... ({elapsed}s elapsed)".ljust(80), end="", flush=True)
             time.sleep(POLL_INTERVAL)
         else:
             print(f"\n  WARNING: '自动' still visible after {BATTLE_TIMEOUT}s, falling through to settlement check.")
