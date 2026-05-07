@@ -10,7 +10,7 @@ ROOT_DIR = Path(__file__).resolve().parent
 class Settings(BaseSettings):
     """全局配置;字段可由同名环境变量(前缀 `YYS_`)或根目录 `.env` 覆盖。"""
 
-    model_config = SettingsConfigDict(env_prefix="YYS_", env_file=ROOT_DIR / ".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="YYS_", env_file=ROOT_DIR.joinpath(".env"), extra="ignore")
 
     # Paths
     root_dir: Path = Field(

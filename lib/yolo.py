@@ -15,7 +15,7 @@ class YoloDetector:
         conf: float = settings.yolo_conf,
     ):
         """加载 YOLO 权重,后续供 find / find_challenge / find_auto 调用。"""
-        self.yolo = YOLO(model_path)
+        self.yolo = YOLO(settings.root_dir.joinpath(model_path))
         self.conf = conf
 
     def find(
