@@ -107,7 +107,7 @@ class OnmyojiBot:
                 print("  '挑战' still visible, retrying tap...")
                 continue
 
-            settlement = self._find(img, "继续", region=(0.2, 0.6, 0.8, 1.0))
+            settlement = self._find(img, "继续", region=(0.0, 0.6, 1.0, 1.0))
             if settlement:
                 print(f"  Found '点击屏幕继续' @ ({settlement['cx']}, {settlement['cy']}), tapping to clear...")
                 self.adb.tap(settlement["cx"], settlement["cy"], label="继续")
@@ -137,7 +137,7 @@ class OnmyojiBot:
             if not self.yolo.find_auto(img):
                 img, results = self._screen(img)
                 shape = img.shape[:2]
-                found = self.ocr.filter(results, shape, "继续", region=(0.2, 0.6, 0.8, 1.0))
+                found = self.ocr.filter(results, shape, "继续", region=(0.0, 0.6, 1.0, 1.0))
                 if found:
                     print(f"\n  Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
                     return SettlementState.CONTINUE, found
@@ -161,7 +161,7 @@ class OnmyojiBot:
             img, results = self._screen(img)
             h, w = img.shape[:2]
 
-            found = self.ocr.filter(results, (h, w), "继续", region=(0.2, 0.6, 0.8, 1.0))
+            found = self.ocr.filter(results, (h, w), "继续", region=(0.0, 0.6, 1.0, 1.0))
             if found:
                 print(f"\n  Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
                 return SettlementState.CONTINUE, found
@@ -170,7 +170,7 @@ class OnmyojiBot:
                 print(f"\n  Found '本次通关时间' @ ({cleartime['cx']}, {cleartime['cy']}), re-checking for '点击屏幕继续' first...")
                 found = None
                 for attempt in range(1, 4):
-                    found = self._find(self.adb.screenshot(), "继续", region=(0.2, 0.6, 0.8, 1.0))
+                    found = self._find(self.adb.screenshot(), "继续", region=(0.0, 0.6, 1.0, 1.0))
                     if found:
                         break
                     print(f"  '点击屏幕继续' not found (attempt {attempt}/3), retrying...")
@@ -206,7 +206,7 @@ class OnmyojiBot:
             if challenge_pos:
                 print(f"  '挑战' confirmed @ {challenge_pos}, page ready.")
                 return True
-            still_there = self._find(img, "继续", region=(0.2, 0.6, 0.8, 1.0))
+            still_there = self._find(img, "继续", region=(0.0, 0.6, 1.0, 1.0))
             if still_there:
                 print(f"  '点击屏幕继续' still visible, tapping again...")
                 self.adb.tap(still_there["cx"], still_there["cy"], label="继续")
