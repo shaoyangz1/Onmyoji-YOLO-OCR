@@ -1,6 +1,7 @@
 import cv2
 import easyocr
 import numpy as np
+import torch
 
 from settings import settings
 
@@ -10,7 +11,7 @@ class OcrReader:
 
     def __init__(self, conf: float = settings.ocr_conf):
         """加载 EasyOCR 中英简模型(GPU)并设定文本识别置信度阈值。"""
-        self.reader = easyocr.Reader(["ch_sim", "en"], gpu=True)
+        self.reader = easyocr.Reader(["ch_sim", "en"], gpu=torch.cuda.is_available())
         self.conf = conf
 
     def filter(
