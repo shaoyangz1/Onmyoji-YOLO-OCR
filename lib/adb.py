@@ -45,13 +45,20 @@ class AdbClient:
     def screenshot(self, retries: int | None = None) -> np.ndarray:
         """通过 ADB `screencap` 截屏并解码为 BGR 图像,失败重试 `retries` 次后抛错;`retries=None` 时用 `self.retries`。"""
         attempts = self.retries if retries is None else retries
+        png_magic = b"\x89PNG\r\n\x1a\n"
         for attempt in range(1, attempts + 1):
             result = subprocess.run(
                 ["adb", "-s", self.device, "exec-out", "screencap", "-p"],
                 capture_output=True,
             )
-            if result.stdout:
-                img = cv2.imdecode(np.frombuffer(result.stdout, np.uint8), cv2.IMREAD_COLOR)
+            data = result.stdout
+            # Some devices (e.g. multi-display) prepend a `[Warning] ...` text line to stdout
+            # before the PNG bytes. Slice to the PNG magic header so cv2 can decode.
+            idx = data.find(png_magic)
+            if idx > 0:
+                data = data[idx:]
+            if data:
+                img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
                 if img is not None:
                     return img
             print(f"  [screenshot] Empty response (attempt {attempt}/{attempts}), retrying...")
