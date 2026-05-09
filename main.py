@@ -7,6 +7,7 @@ from lib.adb import AdbClient
 from lib.models import SettlementState
 from lib.ocr import OcrReader
 from lib.yolo import YoloDetector
+from settings import settings
 
 
 POLL_INTERVAL = 0.5  # 战斗状态轮询间隔(秒)
@@ -18,8 +19,19 @@ class OnmyojiBot:
     def __init__(self, adb_device: str | None = None):
         """连接 ADB 设备并预加载 YOLO / OCR 模型,任何一步失败都直接抛错。"""
         self.adb = AdbClient(adb_device) if adb_device else AdbClient()
-        self.yolo = YoloDetector()
+        self.yolo = YoloDetector(settings.root_dir.joinpath("yolo/multi.pt"))
         self.ocr = OcrReader()
+        self._last_status_len = 0
+
+    def _status(self, msg: str) -> None:
+        """\r 刷新单行状态,按上一条长度补空格清掉残影;遇到换行打印请调用 `_status_end`。"""
+        pad = " " * max(0, self._last_status_len - len(msg))
+        print(f"\r{msg}{pad}", end="", flush=True)
+        self._last_status_len = len(msg)
+
+    def _status_end(self) -> None:
+        """状态行被普通 print 打断后调用,重置长度避免下一次 `_status` 在新行多打空格。"""
+        self._last_status_len = 0
 
     def _screen(self, img: np.ndarray) -> tuple[np.ndarray, list]:
         """跑 OCR;游戏内 '正在连接' 等待重连,'拒绝' 弹窗自动点击关闭,返回 (最终图, 结果)。"""
@@ -145,17 +157,18 @@ class OnmyojiBot:
                     print(f"\n  '本次通关时间' detected, exiting battle phase.")
                     break
                 elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
-                print(f"\r  '自动' missed but no settlement signs, treating as battle in progress... ({elapsed}s)".ljust(80), end="", flush=True)
+                self._status(f"  '自动' missed but no settlement signs, treating as battle in progress... ({elapsed}s)")
                 time.sleep(POLL_INTERVAL)
                 continue
             elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
-            print(f"\r  '自动' visible, battle in progress... ({elapsed}s elapsed)".ljust(80), end="", flush=True)
+            self._status(f"  '自动' visible, battle in progress... ({elapsed}s elapsed)")
             time.sleep(POLL_INTERVAL)
         else:
             print(f"\n  WARNING: '自动' still visible after {BATTLE_TIMEOUT}s, falling through to settlement check.")
 
         deadline = time.time() + BATTLE_TIMEOUT
         print("\n  [OCR] Battle ended, waiting for settlement '点击屏幕继续'...")
+        self._status_end()
         while time.time() < deadline:
             img = self.adb.screenshot()
             img, results = self._screen(img)
@@ -181,6 +194,7 @@ class OnmyojiBot:
                 print(f"  No '点击屏幕继续' after 3 attempts, tapping '本次通关时间' to advance...")
                 self.adb.tap(cleartime["cx"], cleartime["cy"], label="本次通关时间")
                 time.sleep(1)
+                self._status_end()
                 continue
             if self.yolo.find_challenge(img, log_prefix="\n"):
                 print(f"  '挑战' appeared directly, settlement already dismissed.")
@@ -188,7 +202,7 @@ class OnmyojiBot:
             # TODO: replace center tap with YOLO-based "自动" button detection
             cx, cy = w // 2, int(h * 0.98)
             elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
-            print(f"\r  Settlement loading... ({elapsed}s) tapping ({cx}, {cy})".ljust(70), end="", flush=True)
+            self._status(f"  Settlement loading... ({elapsed}s) tapping ({cx}, {cy})")
             self.adb.tap(cx, cy, jitter=0)
             time.sleep(POLL_INTERVAL)
         print(f"\n  ERROR: Settlement timed out after {BATTLE_TIMEOUT}s.")

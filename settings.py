@@ -29,10 +29,6 @@ class Settings(BaseSettings):
     )
 
     # YOLO
-    yolo_model_path: str = Field(
-        default="yolo/multi.pt",
-        description="多类 YOLO 权重路径(挑战 + 自动)",
-    )
     yolo_conf: float = Field(
         default=0.5,
         description="YOLO 检测的最低置信度阈值",

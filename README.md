@@ -61,7 +61,6 @@ yolo/
 |---|---|---|---|
 | `adb_device` | `YYS_ADB_DEVICE` | `127.0.0.1:16384` | 模拟器 ADB 地址 |
 | `adb_retries` | `YYS_ADB_RETRIES` | `3` | ADB 连接 / 截屏失败重试次数 |
-| `yolo_model_path` | `YYS_YOLO_MODEL_PATH` | `yolo/multi.pt` | 多类 YOLO 权重路径 |
 | `yolo_conf` | `YYS_YOLO_CONF` | `0.5` | YOLO 检测置信度阈值 |
 | `ocr_conf` | `YYS_OCR_CONF` | `0.3` | OCR 文本识别置信度阈值 |
 

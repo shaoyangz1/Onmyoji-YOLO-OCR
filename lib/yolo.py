@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 from ultralytics import YOLO
 
@@ -9,13 +11,9 @@ class YoloDetector:
     """封装多类 YOLO 模型推理:加载权重,在截图中按类别检测 UI 按钮(挑战 / 自动),
     返回置信度最高框的中心点,供主循环用作点击坐标或战斗状态判断。"""
 
-    def __init__(
-        self,
-        model_path: str = settings.yolo_model_path,
-        conf: float = settings.yolo_conf,
-    ):
-        """加载 YOLO 权重,后续供 find / find_challenge / find_auto 调用。"""
-        self.yolo = YOLO(settings.root_dir.joinpath(model_path))
+    def __init__(self, model_path: str | Path, conf: float = settings.yolo_conf):
+        """加载 YOLO 权重,后续供 find / find_challenge / find_auto 调用;`model_path` 由调用方按业务给定完整路径。"""
+        self.yolo = YOLO(model_path)
         self.conf = conf
 
     def find(

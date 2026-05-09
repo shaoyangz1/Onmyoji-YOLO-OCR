@@ -47,7 +47,7 @@ yolo/
   multi.pt           # multi-class YOLO weights (挑战 + 自动)
 ```
 
-`OnmyojiBot.__init__` instantiates `AdbClient`, `YoloDetector`, `OcrReader` once at startup — any failure (offline emulator, missing weights, GPU unavailable) raises immediately.
+`OnmyojiBot.__init__` instantiates `AdbClient`, `YoloDetector`, `OcrReader` once at startup — any failure (offline emulator, missing weights, GPU unavailable) raises immediately. The YOLO weight is loaded from `settings.root_dir / "yolo/multi.pt"` at the `YoloDetector(...)` call site inside `__init__` (`YoloDetector` accepts the full path verbatim — root resolution happens at the call site, not inside the detector); swap this expression (or subclass) when targeting a different dungeon model.
 
 **Core loop** (`OnmyojiBot.run`):
 1. `step_click_challenge(last_pos)` — taps the cached 挑战 position first if available, otherwise runs YOLO to locate it. After tapping, re-screens to confirm the button is gone; gives up after 3 consecutive unsuccessful taps (treated as "attempts exhausted, exit cleanly").
@@ -69,6 +69,8 @@ yolo/
   - `OcrReader.find_template(img, template, conf, region)` — OpenCV `TM_CCOEFF_NORMED` template match (no OCR involved). Returns the same `{score, cx, cy}` shape as `find`, designed as a fallback for when YOLO fails to locate the 挑战 button. `region` and `conf` semantics match `find` (fractional coords; `conf=None` falls back to `self.conf` — note that default is OCR-tuned at `0.3`, so callers usually want to pass a higher threshold like `0.9`). Currently exposed but **not yet wired into `OnmyojiBot`**.
 - **Popup handling** (`OnmyojiBot._screen`): the bot owns the game-loop side effects. `_screen(img)` runs OCR and bakes in: (a) if 正在连接 is detected it re-screens in a loop until reconnected; (b) if 拒绝 appears in the lower 60% center region it taps it and re-screens. Returns `(possibly_updated_img, results)`. `OnmyojiBot._find` is the one-shot wrapper around `_screen` + `OcrReader.filter`. Use `_screen` directly when you need several `filter` queries against the same screen.
 
+**Status line refresh** (`OnmyojiBot._status` / `_status_end`): the wait loops in `step_wait_for_settlement` write progress with `\r` to overwrite a single line. `_status(msg)` tracks `self._last_status_len` and pads the new line with spaces to clear residue from the previous (longer) message — replaces hardcoded `ljust(N)`. After any normal `print("\n...")` that interrupts a status line and the loop continues writing more status, call `_status_end()` to reset the tracked length so the next `_status` doesn't over-pad on the new line.
+
 **ADB interface** (`lib/adb.py`): all device I/O goes through `subprocess.run(["adb", "-s", self.device, ...])`. `AdbClient.__init__` calls `_ensure_connected()`, which scans `adb devices` for `self.device` in `device` state and runs `adb connect` up to `retries` times before raising. All `subprocess.run` calls that capture text use `encoding="utf-8", errors="replace"` to avoid Windows GBK decode errors on adb daemon output. Two ADB call patterns:
 - `adb exec-out screencap -p` → raw PNG bytes on stdout, decoded with `cv2.imdecode`. `screenshot()` retries `retries` times and only checks `result.stdout` (it does not surface stderr or returncode, so an offline device shows up as "Empty response").
 - `adb shell input tap X Y` for taps. `tap()` adds ±30px jitter by default (pass `jitter=0` to disable).
@@ -81,7 +83,6 @@ Runtime config lives in `settings.py` (pydantic-settings). All fields can be ove
 |---|---|---|---|
 | `adb_device` | `YYS_ADB_DEVICE` | `127.0.0.1:16384` | Emulator ADB address |
 | `adb_retries` | `YYS_ADB_RETRIES` | `3` | Connect / screenshot retry count |
-| `yolo_model_path` | `YYS_YOLO_MODEL_PATH` | `yolo/multi.pt` | Multi-class YOLO weights |
 | `yolo_conf` | `YYS_YOLO_CONF` | `0.5` | YOLO detection threshold |
 | `ocr_conf` | `YYS_OCR_CONF` | `0.3` | EasyOCR confidence threshold |
 
