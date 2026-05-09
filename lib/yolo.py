@@ -35,14 +35,12 @@ class YoloDetector:
         cx, cy = int((x1 + x2) / 2), int((y1 + y2) / 2)
         return (cx, cy), float(cls_conf[best_idx])
 
-    def find_challenge(
-        self, img: np.ndarray, conf: float | None = None, log_prefix: str = ""
-    ) -> tuple[int, int] | None:
+    def find_challenge(self, img: np.ndarray, conf: float | None = None) -> tuple[int, int] | None:
         """YOLO 检测 '挑战' 按钮,命中时打印日志并返回中心点;`conf=None` 时用 `self.conf`。"""
         result = self.find(img, YoloEnum.CHALLENGE, conf)
         if result:
             pos, conf = result
-            print(f"{log_prefix}  [YOLO] '挑战' detected @ {pos} conf={conf:.2f}")
+            print(f"  [YOLO] '挑战' detected @ {pos} conf={conf:.2f}")
             return pos
         return None
 

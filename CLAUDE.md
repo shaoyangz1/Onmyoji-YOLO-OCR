@@ -19,7 +19,7 @@ uv run main.py                              # infinite loop
 uv run main.py --runs 50 --battle-duration 7
 ```
 - `--runs`: number of challenge loops (default `0` = infinite, exits when 挑战 attempts are exhausted)
-- `--battle-duration`: seconds to wait after clicking 挑战 before polling for settlement (default `5`)
+- `--battle-duration`: seconds to wait after clicking 挑战 before polling for settlement (default `3`)
 
 **Install/update dependencies:**
 ```powershell

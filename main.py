@@ -4,7 +4,7 @@ import time
 import numpy as np
 
 from lib.adb import AdbClient
-from lib.models import SettlementState
+from lib.models import SettlementState, YoloEnum
 from lib.ocr import OcrReader
 from lib.yolo import YoloDetector
 from settings import settings
@@ -30,8 +30,10 @@ class OnmyojiBot:
         self._last_status_len = len(msg)
 
     def _status_end(self) -> None:
-        """状态行被普通 print 打断后调用,重置长度避免下一次 `_status` 在新行多打空格。"""
-        self._last_status_len = 0
+        """状态行结束:若刚写过状态行则补一个换行,否则什么都不做。让随后的 print 不要在没状态行时多吐空行。"""
+        if self._last_status_len > 0:
+            print()
+            self._last_status_len = 0
 
     def _screen(self, img: np.ndarray) -> tuple[np.ndarray, list]:
         """跑 OCR;游戏内 '正在连接' 等待重连,'拒绝' 弹窗自动点击关闭,返回 (最终图, 结果)。"""
@@ -41,7 +43,8 @@ class OnmyojiBot:
             results = self.ocr.reader.readtext(img)
             if any("正在连接" in text for _, text, score in results if score >= self.ocr.conf):
                 if not reconnecting:
-                    print("\n  [Network] '正在连接' detected, waiting for reconnection...")
+                    self._status_end()
+                    print("  [Network] '正在连接' detected, waiting for reconnection...")
                     reconnecting = True
                 time.sleep(2)
                 img = self.adb.screenshot()
@@ -151,10 +154,12 @@ class OnmyojiBot:
                 shape = img.shape[:2]
                 found = self.ocr.filter(results, shape, "继续", region=(0.0, 0.6, 1.0, 1.0))
                 if found:
-                    print(f"\n  Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
+                    self._status_end()
+                    print(f"  Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
                     return SettlementState.CONTINUE, found
                 if self.ocr.filter(results, shape, "本次通关时间", region=(0.1, 0.4, 0.9, 1.0)):
-                    print(f"\n  '本次通关时间' detected, exiting battle phase.")
+                    self._status_end()
+                    print(f"  '本次通关时间' detected, exiting battle phase.")
                     break
                 elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
                 self._status(f"  '自动' missed but no settlement signs, treating as battle in progress... ({elapsed}s)")
@@ -164,11 +169,12 @@ class OnmyojiBot:
             self._status(f"  '自动' visible, battle in progress... ({elapsed}s elapsed)")
             time.sleep(POLL_INTERVAL)
         else:
-            print(f"\n  WARNING: '自动' still visible after {BATTLE_TIMEOUT}s, falling through to settlement check.")
+            self._status_end()
+            print(f"  WARNING: '自动' still visible after {BATTLE_TIMEOUT}s, falling through to settlement check.")
 
         deadline = time.time() + BATTLE_TIMEOUT
-        print("\n  [OCR] Battle ended, waiting for settlement '点击屏幕继续'...")
         self._status_end()
+        print("  [OCR] Battle ended, waiting for settlement '点击屏幕继续'...")
         while time.time() < deadline:
             img = self.adb.screenshot()
             img, results = self._screen(img)
@@ -176,11 +182,13 @@ class OnmyojiBot:
 
             found = self.ocr.filter(results, (h, w), "继续", region=(0.0, 0.6, 1.0, 1.0))
             if found:
-                print(f"\n  Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
+                self._status_end()
+                print(f"  Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
                 return SettlementState.CONTINUE, found
             cleartime = self.ocr.filter(results, (h, w), "本次通关时间", region=(0.1, 0.4, 0.9, 1.0))
             if cleartime:
-                print(f"\n  Found '本次通关时间' @ ({cleartime['cx']}, {cleartime['cy']}), re-checking for '点击屏幕继续' first...")
+                self._status_end()
+                print(f"  Found '本次通关时间' @ ({cleartime['cx']}, {cleartime['cy']}), re-checking for '点击屏幕继续' first...")
                 found = None
                 for attempt in range(1, 4):
                     found = self._find(self.adb.screenshot(), "继续", region=(0.0, 0.6, 1.0, 1.0))
@@ -196,7 +204,11 @@ class OnmyojiBot:
                 time.sleep(1)
                 self._status_end()
                 continue
-            if self.yolo.find_challenge(img, log_prefix="\n"):
+            challenge = self.yolo.find(img, YoloEnum.CHALLENGE)
+            if challenge:
+                pos, conf = challenge
+                self._status_end()
+                print(f"  [YOLO] '挑战' detected @ {pos} conf={conf:.2f}")
                 print(f"  '挑战' appeared directly, settlement already dismissed.")
                 return SettlementState.CHALLENGE, None
             # TODO: replace center tap with YOLO-based "自动" button detection
@@ -205,7 +217,8 @@ class OnmyojiBot:
             self._status(f"  Settlement loading... ({elapsed}s) tapping ({cx}, {cy})")
             self.adb.tap(cx, cy, jitter=0)
             time.sleep(POLL_INTERVAL)
-        print(f"\n  ERROR: Settlement timed out after {BATTLE_TIMEOUT}s.")
+        self._status_end()
+        print(f"  ERROR: Settlement timed out after {BATTLE_TIMEOUT}s.")
         return SettlementState.TIMEOUT, None
 
     def step_click_continue(self, found: dict) -> bool:
@@ -229,7 +242,7 @@ class OnmyojiBot:
         print(f"  WARNING: '挑战' did not reappear within {CHALLENGE_TIMEOUT}s of last tap.")
         return False
 
-    def run(self, runs: int = 0, battle_duration: int = 5) -> None:
+    def run(self, runs: int = 0, battle_duration: int = 3) -> None:
         """主循环:重复执行 挑战 → 等结算 → 继续 三步,直到次数耗尽或任一步失败。"""
         run = 0
         last_challenge_pos: tuple[int, int] | None = None
@@ -278,8 +291,8 @@ def main():
     parser.add_argument(
         "--battle-duration",
         type=int,
-        default=5,
-        help="点击 '挑战' 后等待战斗结束的时间(秒,默认 5)",
+        default=3,
+        help="点击 '挑战' 后等待战斗结束的时间(秒,默认 3)",
     )
     args = parser.parse_args()
 
