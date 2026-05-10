@@ -1,5 +1,7 @@
+import sys
 from pathlib import Path
 
+from loguru import logger
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -40,5 +42,18 @@ class Settings(BaseSettings):
         description="EasyOCR 文本识别的最低置信度阈值",
     )
 
+    # Logging
+    log_level: str = Field(
+        default="INFO",
+        description="loguru 输出级别(TRACE/DEBUG/INFO/WARNING/ERROR/CRITICAL)",
+    )
+
 
 settings = Settings()
+
+logger.remove()
+logger.add(
+    sys.stderr,
+    level=settings.log_level,
+    format="<green>{time:HH:mm:ss}</green> | <level>{level: <8}</level> | {message}",
+)

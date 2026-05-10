@@ -69,7 +69,7 @@ yolo/
   - `OcrReader.find_template(img, template, conf, region)` — OpenCV `TM_CCOEFF_NORMED` template match (no OCR involved). Returns the same `{score, cx, cy}` shape as `find`, designed as a fallback for when YOLO fails to locate the 挑战 button. `region` and `conf` semantics match `find` (fractional coords; `conf=None` falls back to `self.conf` — note that default is OCR-tuned at `0.3`, so callers usually want to pass a higher threshold like `0.9`). Currently exposed but **not yet wired into `OnmyojiBot`**.
 - **Popup handling** (`OnmyojiBot._screen`): the bot owns the game-loop side effects. `_screen(img)` runs OCR and bakes in: (a) if 正在连接 is detected it re-screens in a loop until reconnected; (b) if 拒绝 appears in the lower 60% center region it taps it and re-screens. Returns `(possibly_updated_img, results)`. `OnmyojiBot._find` is the one-shot wrapper around `_screen` + `OcrReader.filter`. Use `_screen` directly when you need several `filter` queries against the same screen.
 
-**Status line refresh** (`OnmyojiBot._status` / `_status_end`): the wait loops in `step_wait_for_settlement` write progress with `\r` to overwrite a single line. `_status(msg)` tracks `self._last_status_len` and pads the new line with spaces to clear residue from the previous (longer) message — replaces hardcoded `ljust(N)`. After any normal `print("\n...")` that interrupts a status line and the loop continues writing more status, call `_status_end()` to reset the tracked length so the next `_status` doesn't over-pad on the new line.
+**Logging** (`settings.py`): on import, `settings.py` calls `logger.remove()` then `logger.add(sys.stderr, level=settings.log_level, format="<green>{time:HH:mm:ss}</green> | <level>{level: <8}</level> | {message}")`. Every entry point either imports `settings` directly or transitively through `lib.*`, so the sink is configured once at process start. Use `logger.info / warning / error` from `loguru`; do not use `print` for runtime output.
 
 **ADB interface** (`lib/adb.py`): all device I/O goes through `subprocess.run(["adb", "-s", self.device, ...])`. `AdbClient.__init__` calls `_ensure_connected()`, which scans `adb devices` for `self.device` in `device` state and runs `adb connect` up to `retries` times before raising. All `subprocess.run` calls that capture text use `encoding="utf-8", errors="replace"` to avoid Windows GBK decode errors on adb daemon output. Two ADB call patterns:
 - `adb exec-out screencap -p` → raw PNG bytes on stdout, decoded with `cv2.imdecode`. `screenshot()` retries `retries` times and only checks `result.stdout` (it does not surface stderr or returncode, so an offline device shows up as "Empty response").
@@ -85,6 +85,7 @@ Runtime config lives in `settings.py` (pydantic-settings). All fields can be ove
 | `adb_retries` | `YYS_ADB_RETRIES` | `3` | Connect / screenshot retry count |
 | `yolo_conf` | `YYS_YOLO_CONF` | `0.5` | YOLO detection threshold |
 | `ocr_conf` | `YYS_OCR_CONF` | `0.3` | EasyOCR confidence threshold |
+| `log_level` | `YYS_LOG_LEVEL` | `INFO` | loguru sink level (TRACE/DEBUG/INFO/WARNING/ERROR/CRITICAL) |
 
 Loop timing constants live in `main.py` (top of file) since they're tuned per-dungeon, not per-environment:
 

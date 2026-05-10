@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import numpy as np
+from loguru import logger
 from ultralytics import YOLO
 
 from lib.models import YoloEnum
@@ -40,7 +41,7 @@ class YoloDetector:
         result = self.find(img, YoloEnum.CHALLENGE, conf)
         if result:
             pos, conf = result
-            print(f"  [YOLO] '挑战' detected @ {pos} conf={conf:.2f}")
+            logger.info(f"[YOLO] '挑战' detected @ {pos} conf={conf:.2f}")
             return pos
         return None
 

@@ -3,6 +3,7 @@ import time
 
 import cv2
 import numpy as np
+from loguru import logger
 
 from settings import settings
 
@@ -27,9 +28,9 @@ class AdbClient:
             for line in result.stdout.splitlines()[1:]:
                 parts = line.split()
                 if len(parts) >= 2 and parts[0] == self.device and parts[1] == "device":
-                    print(f"  [ADB] Connected to {self.device}.")
+                    logger.info(f"[ADB] Connected to {self.device}.")
                     return
-            print(f"  [ADB] {self.device} not online (attempt {attempt}/{self.retries}), trying `adb connect`...")
+            logger.warning(f"[ADB] {self.device} not online (attempt {attempt}/{self.retries}), trying `adb connect`...")
             subprocess.run(
                 ["adb", "connect", self.device],
                 capture_output=True,
@@ -61,7 +62,7 @@ class AdbClient:
                 img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
                 if img is not None:
                     return img
-            print(f"  [screenshot] Empty response (attempt {attempt}/{attempts}), retrying...")
+            logger.warning(f"[screenshot] Empty response (attempt {attempt}/{attempts}), retrying...")
             time.sleep(1)
         raise RuntimeError("Failed to capture screenshot after retries — check ADB connection.")
 
@@ -71,5 +72,5 @@ class AdbClient:
             x += np.random.randint(-jitter, jitter + 1)
             y += np.random.randint(-jitter, jitter + 1)
         name = f"'{label}' " if label else ""
-        print(f"  Tapping {name}@ ({x}, {y})")
+        logger.info(f"Tapping {name}@ ({x}, {y})")
         subprocess.run(["adb", "-s", self.device, "shell", "input", "tap", str(x), str(y)])

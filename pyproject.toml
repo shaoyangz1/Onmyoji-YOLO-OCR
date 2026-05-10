@@ -17,6 +17,7 @@ dependencies = [
     "torchvision>=0.17.2,<0.18; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     "ultralytics>=8.4.46",
     "pydantic-settings>=2.14.0",
+    "loguru>=0.7.2",
 ]
 requires-python = ">=3.12,<3.14"
 license = {text = "MIT"}
