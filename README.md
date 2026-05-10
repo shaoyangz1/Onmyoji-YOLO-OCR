@@ -27,7 +27,7 @@ uv run main.py --runs 50 --battle-duration 7
 | 参数 | 默认值 | 说明 |
 |---|---|---|
 | `--runs` | 0（无限） | 挑战次数，0 为无限循环直到次数耗尽 |
-| `--battle-duration` | 5 | 点击挑战后等待战斗开始的秒数 |
+| `--battle-duration` | 3 | 点击挑战后等待战斗开始的秒数 |
 
 次数耗尽（连续 3 次点击挑战无响应）时自动退出。
 
@@ -63,6 +63,7 @@ yolo/
 | `adb_retries` | `YYS_ADB_RETRIES` | `3` | ADB 连接 / 截屏失败重试次数 |
 | `yolo_conf` | `YYS_YOLO_CONF` | `0.5` | YOLO 检测置信度阈值 |
 | `ocr_conf` | `YYS_OCR_CONF` | `0.3` | OCR 文本识别置信度阈值 |
+| `log_level` | `YYS_LOG_LEVEL` | `INFO` | loguru 输出级别(TRACE/DEBUG/INFO/WARNING/ERROR/CRITICAL) |
 
 副本相关的循环参数（按副本调整，不属于环境配置）写在 `main.py` 顶部：
 
