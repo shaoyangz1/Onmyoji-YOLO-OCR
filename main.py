@@ -10,8 +10,8 @@ from lib.ocr import OcrReader
 from lib.yolo import YoloDetector
 from settings import settings  # noqa: F401  # configure loguru
 
-
-POLL_INTERVAL = 0.5  # 战斗状态轮询间隔(秒)
+POLL_INTERVAL = 0.5  # 战斗中(确认 '自动' 可见)的轮询间隔(秒)
+SETTLEMENT_POLL_INTERVAL = 0.1  # '自动' 消失后等待结算屏出现的轮询间隔(秒,OCR 本身已耗时)
 BATTLE_TIMEOUT = 300  # 单次战斗等待结算的最长时间(秒,按阶段独立计算)
 CHALLENGE_TIMEOUT = 120  # 定位 / 关闭 '挑战' 按钮的最长时间(秒,按副本调整)
 
@@ -112,7 +112,7 @@ class OnmyojiBot:
             settlement = self._find(img, "继续", region=(0.0, 0.6, 1.0, 1.0))
             if settlement:
                 logger.info(f"Found '点击屏幕继续' @ ({settlement['cx']}, {settlement['cy']}), tapping to clear...")
-                self.adb.tap(settlement["cx"], settlement["cy"], label="继续")
+                self.adb.tap(settlement["cx"], settlement["cy"], label="点击屏幕继续")
                 time.sleep(2)
                 tapped = False
                 deadline = time.time() + CHALLENGE_TIMEOUT
@@ -141,14 +141,21 @@ class OnmyojiBot:
                 shape = img.shape[:2]
                 found = self.ocr.filter(results, shape, "继续", region=(0.0, 0.6, 1.0, 1.0))
                 if found:
-                    logger.info(f"Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
+                    logger.info(
+                        f"Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})"
+                    )
                     return SettlementState.CONTINUE, found
-                if self.ocr.filter(results, shape, "本次通关时间", region=(0.1, 0.4, 0.9, 1.0)):
-                    logger.info("'本次通关时间' detected, exiting battle phase.")
+                cleartime = self.ocr.filter(results, shape, "本次通关时间", region=(0.1, 0.4, 0.9, 1.0))
+                if cleartime:
+                    logger.info(
+                        f"'本次通关时间' detected @ ({cleartime['cx']}, {cleartime['cy']}), tapping to advance..."
+                    )
+                    self.adb.tap(cleartime["cx"], cleartime["cy"], label="本次通关时间")
+                    time.sleep(1)
                     break
                 elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
                 logger.info(f"'自动' missed but no settlement signs, treating as battle in progress... ({elapsed}s)")
-                time.sleep(POLL_INTERVAL)
+                time.sleep(SETTLEMENT_POLL_INTERVAL)
                 continue
             elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
             logger.info(f"'自动' visible, battle in progress... ({elapsed}s elapsed)")
@@ -157,48 +164,41 @@ class OnmyojiBot:
             logger.warning(f"'自动' still visible after {BATTLE_TIMEOUT}s, falling through to settlement check.")
 
         deadline = time.time() + BATTLE_TIMEOUT
-        logger.info("[OCR] Battle ended, waiting for settlement '点击屏幕继续'...")
+        logger.info("[OCR] Battle ended, polling for settlement...")
         while time.time() < deadline:
             img = self.adb.screenshot()
             img, results = self._screen(img)
-            h, w = img.shape[:2]
+            shape = img.shape[:2]
 
-            found = self.ocr.filter(results, (h, w), "继续", region=(0.0, 0.6, 1.0, 1.0))
+            found = self.ocr.filter(results, shape, "继续", region=(0.0, 0.6, 1.0, 1.0))
             if found:
                 logger.info(f"Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
                 return SettlementState.CONTINUE, found
-            cleartime = self.ocr.filter(results, (h, w), "本次通关时间", region=(0.1, 0.4, 0.9, 1.0))
+            cleartime = self.ocr.filter(results, shape, "本次通关时间", region=(0.1, 0.4, 0.9, 1.0))
             if cleartime:
-                logger.info(f"Found '本次通关时间' @ ({cleartime['cx']}, {cleartime['cy']}), re-checking for '点击屏幕继续' first...")
-                found = None
-                for attempt in range(1, 4):
-                    found = self._find(self.adb.screenshot(), "继续", region=(0.0, 0.6, 1.0, 1.0))
-                    if found:
-                        break
-                    logger.info(f"'点击屏幕继续' not found (attempt {attempt}/3), retrying...")
-                    time.sleep(POLL_INTERVAL)
-                if found:
-                    logger.info(f"Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})")
-                    return SettlementState.CONTINUE, found
-                logger.info("No '点击屏幕继续' after 3 attempts, tapping '本次通关时间' to advance...")
+                logger.info(f"Found '本次通关时间' @ ({cleartime['cx']}, {cleartime['cy']}), tapping to advance...")
                 self.adb.tap(cleartime["cx"], cleartime["cy"], label="本次通关时间")
                 time.sleep(1)
+                found = self._find(self.adb.screenshot(), "继续", region=(0.0, 0.6, 1.0, 1.0))
+                if found:
+                    logger.info(
+                        f"Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})"
+                    )
+                    return SettlementState.CONTINUE, found
                 continue
             if self.yolo.find_challenge(img):
                 logger.info("'挑战' appeared directly, settlement already dismissed.")
                 return SettlementState.CHALLENGE, None
-            # TODO: replace center tap with YOLO-based "自动" button detection
-            cx, cy = w // 2, int(h * 0.98)
             elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
-            logger.info(f"Settlement loading... ({elapsed}s) tapping ({cx}, {cy})")
-            self.adb.tap(cx, cy, jitter=0)
-            time.sleep(POLL_INTERVAL)
+            logger.info(f"Settlement loading... ({elapsed}s)")
+            time.sleep(SETTLEMENT_POLL_INTERVAL)
         logger.error(f"Settlement timed out after {BATTLE_TIMEOUT}s.")
         return SettlementState.TIMEOUT, None
 
     def step_click_continue(self, found: dict) -> bool:
         """步骤 3:点击 '点击屏幕继续' 并等待 '挑战' 重新出现;若仍可见则重点。"""
         self.adb.tap(found["cx"], found["cy"], label="继续")
+        time.sleep(2)
         logger.info("Waiting for '挑战' to reappear...")
         deadline = time.time() + CHALLENGE_TIMEOUT
         while time.time() < deadline:
