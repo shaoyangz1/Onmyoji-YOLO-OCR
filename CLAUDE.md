@@ -27,10 +27,10 @@ uv add <package>
 uv remove <package>
 ```
 
-**Format / lint** (dev group):
+**Format / lint** (dev group, isort must run before black so its reordered imports get re-wrapped):
 ```powershell
-uv run black .
 uv run isort .
+uv run black .
 ```
 
 ## Architecture
@@ -52,11 +52,11 @@ yolo/
 **Core loop** (`OnmyojiBot.run`):
 1. `step_click_challenge(last_pos)` — taps the cached 挑战 position first if available, otherwise runs YOLO to locate it. After tapping, re-screens to confirm the button is gone; gives up after 3 consecutive unsuccessful taps (treated as "attempts exhausted, exit cleanly").
 2. Sleep `battle_duration` seconds.
-3. `step_wait_for_settlement()` — runs in two phases, each bounded by `BATTLE_TIMEOUT`:
-   - **Phase 1 (battle in progress)**: polls YOLO for the 自动 button. While 自动 is visible, the battle is still running. Once 自动 disappears, OCR-checks for 继续 or 本次通关时间 to confirm the settlement screen has appeared and exits the phase.
-   - **Phase 2 (settlement)**: polls OCR for 点击屏幕继续 / 本次通关时间; taps 本次通关时间 to advance multi-page settlement screens; falls back to tapping the bottom-center of the screen (`w/2, h*0.98`) to dismiss intermediate prompts. If 挑战 reappears via YOLO, treats settlement as already dismissed.
+3. `step_wait_for_settlement()` — runs in two phases, each bounded by `BATTLE_TIMEOUT`. OCR target for the post-battle "tap-anywhere" prompt is the substring `继续` (not the full `点击屏幕继续`) because EasyOCR sometimes drops the leading `点` — verified empirically. Both phases sleep `POLL_INTERVAL` while 自动 is visible and `SETTLEMENT_POLL_INTERVAL` once it's gone (OCR call itself already costs ~2s):
+   - **Phase 1 (battle in progress)**: polls YOLO for the 自动 button. While 自动 is visible, the battle is still running. Once 自动 disappears, OCR-checks for 继续 (returns `CONTINUE` immediately) and 本次通关时间 (taps it then breaks to Phase 2 — don't just break, since Phase 2's re-OCR can take many seconds to re-find the button due to OCR noise).
+   - **Phase 2 (settlement)**: polls OCR for 继续 / 本次通关时间. 继续 returns `CONTINUE`. 本次通关时间 taps to advance the page, then re-screenshots and runs OCR once for 继续 — found → returns `CONTINUE`; not found → falls back to the outer loop. YOLO fallback: if 挑战 reappears mid-loop (game auto-dismissed the settlement chain), returns `CHALLENGE` to skip Step 3.
    Returns one of:
-   - `SettlementState.CONTINUE` — found 点击屏幕继续, with the OCR hit dict
+   - `SettlementState.CONTINUE` — found 继续 (i.e. the 点击屏幕继续 prompt), with the OCR hit dict
    - `SettlementState.CHALLENGE` — 挑战 reappeared on its own (auto-dismiss happened)
    - `SettlementState.TIMEOUT` — `BATTLE_TIMEOUT` exceeded
 4. `step_click_continue(found)` — taps the settlement screen, then waits for 挑战 to reappear via YOLO. Re-taps 继续 if it's still visible.
@@ -91,7 +91,8 @@ Loop timing constants live in `main.py` (top of file) since they're tuned per-du
 
 | Constant | Default | Purpose |
 |---|---|---|
-| `POLL_INTERVAL` | `0.5` | Frequency of battle state checks |
+| `POLL_INTERVAL` | `0.5` | Sleep between polls while 自动 is visible (battle in progress) |
+| `SETTLEMENT_POLL_INTERVAL` | `0.1` | Sleep between polls after 自动 disappears (OCR call itself already adds ~2s, so the explicit sleep is short) |
 | `BATTLE_TIMEOUT` | `300` | Max time to wait for a battle to end (applied per phase) |
 | `CHALLENGE_TIMEOUT` | `120` | Max time to find / dismiss 挑战 |
 
