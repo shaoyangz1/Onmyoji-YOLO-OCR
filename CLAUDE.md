@@ -40,6 +40,7 @@ main.py              # OnmyojiBot class + CLI entry point (the orchestration lay
 settings.py          # pydantic-settings Settings (env-overridable, prefix YYS_)
 lib/
   adb.py             # AdbClient — connect / screenshot / tap
+  hdc.py             # HdcClient — HarmonyOS equivalent of AdbClient (same interface)
   yolo.py            # YoloDetector — multi-class button detection
   ocr.py             # OcrReader — EasyOCR wrapper + result filter
   models.py          # SettlementState (StrEnum), YoloEnum (IntEnum)
@@ -47,7 +48,7 @@ yolo/
   multi.pt           # multi-class YOLO weights (挑战 + 自动)
 ```
 
-`OnmyojiBot.__init__` instantiates `AdbClient`, `YoloDetector`, `OcrReader` once at startup — any failure (offline emulator, missing weights, GPU unavailable) raises immediately. The YOLO weight is loaded from `settings.root_dir / "yolo/multi.pt"` at the `YoloDetector(...)` call site inside `__init__` (`YoloDetector` accepts the full path verbatim — root resolution happens at the call site, not inside the detector); swap this expression (or subclass) when targeting a different dungeon model.
+`OnmyojiBot.__init__` instantiates a device client (`HdcClient` if `settings.hdc_device` is non-empty, otherwise `AdbClient`), `YoloDetector`, `OcrReader` once at startup — any failure (offline emulator, missing weights, GPU unavailable) raises immediately. The device client is stored as `self.device` and the two clients are interchangeable via duck typing (`screenshot()` / `tap()`). The YOLO weight is loaded from `settings.root_dir / "yolo/multi.pt"` at the `YoloDetector(...)` call site inside `__init__` (`YoloDetector` accepts the full path verbatim — root resolution happens at the call site, not inside the detector); swap this expression (or subclass) when targeting a different dungeon model.
 
 **Core loop** (`OnmyojiBot.run`):
 1. `step_click_challenge(last_pos)` — taps the cached 挑战 position first if available, otherwise runs YOLO to locate it. After tapping, re-screens to confirm the button is gone; gives up after 3 consecutive unsuccessful taps (treated as "attempts exhausted, exit cleanly").
@@ -75,6 +76,10 @@ yolo/
 - `adb exec-out screencap -p` → raw PNG bytes on stdout, decoded with `cv2.imdecode`. `screenshot()` retries `retries` times and only checks `result.stdout` (it does not surface stderr or returncode, so an offline device shows up as "Empty response").
 - `adb shell input tap X Y` for taps. `tap()` adds ±30px jitter by default (pass `jitter=0` to disable).
 
+**HDC interface** (`lib/hdc.py`): drop-in `AdbClient` replacement for HarmonyOS devices, selected when `settings.hdc_device` is set. Device I/O goes through `hdc -t <device> ...` (note `-t`, not adb's `-s`). The `hdc` binary is resolved once at import via `shutil.which("hdc")` (falling back to the bare name `hdc`): on Windows a scoop-style `.cmd` shim has no `.exe`, and `subprocess` with `shell=False` calls `CreateProcess` which only accepts `.exe` — `shutil.which` applies `PATHEXT` to find the full `.cmd` path and avoid `WinError 2`. `_ensure_connected()` assumes USB-direct connection: it polls `hdc list targets` for the serial (no active `connect` — HDC can't dial a USB device) and raises after `retries`. Same utf-8/replace decoding as `AdbClient`. Two call patterns differ from ADB:
+- Screenshot: `hdc shell snapshot_display -f /data/local/tmp/yys_hdc_screen.jpeg` writes to the device, then `hdc file recv` pulls it to a temp file (`tempfile.gettempdir()`) that's decoded with `cv2.imread`. The remote suffix **must be `.jpeg`** — `snapshot_display` rejects `.png` with "suffix must be .jpeg". HDC can't stream image bytes over stdout the way `adb exec-out screencap -p` does, so the round-trip through a file is unavoidable. The local temp file is deleted before each recv to avoid reading a stale frame.
+- Tap: `hdc shell uinput -T -c X Y`. Same ±30px jitter as `AdbClient.tap`.
+
 ## Configuration
 
 Runtime config lives in `settings.py` (pydantic-settings). All fields can be overridden by environment variables with the `YYS_` prefix or by entries in a `.env` file at the repo root (template: `.env.example`).
@@ -82,7 +87,8 @@ Runtime config lives in `settings.py` (pydantic-settings). All fields can be ove
 | Setting | Env var | Default | Purpose |
 |---|---|---|---|
 | `adb_device` | `YYS_ADB_DEVICE` | `127.0.0.1:16384` | Emulator ADB address |
-| `adb_retries` | `YYS_ADB_RETRIES` | `3` | Connect / screenshot retry count |
+| `adb_retries` | `YYS_ADB_RETRIES` | `3` | Connect / screenshot retry count (shared by ADB and HDC) |
+| `hdc_device` | `YYS_HDC_DEVICE` | `""` | HarmonyOS HDC serial; non-empty switches the bot to HDC (USB-direct) |
 | `yolo_conf` | `YYS_YOLO_CONF` | `0.5` | YOLO detection threshold |
 | `ocr_conf` | `YYS_OCR_CONF` | `0.3` | EasyOCR confidence threshold |
 | `log_level` | `YYS_LOG_LEVEL` | `INFO` | loguru sink level (TRACE/DEBUG/INFO/WARNING/ERROR/CRITICAL) |

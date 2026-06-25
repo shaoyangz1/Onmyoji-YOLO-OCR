@@ -8,7 +8,9 @@
   - **Windows / Linux**：建议 3.13，配合 CUDA 12.8 PyTorch GPU 推理
   - **Intel Mac**（仅开发安装）：固定 3.12 + PyPI torch 2.2.x，不跑 GPU
 - CUDA 12.8（仅 Windows / Linux 运行时;EasyOCR、Ultralytics 均在 GPU 上初始化)
-- ADB 已连接模拟器（默认 MuMu,地址 `127.0.0.1:16384`)
+- 设备二选一：
+  - **ADB 模拟器**（默认 MuMu,地址 `127.0.0.1:16384`)
+  - **鸿蒙真机**：`hdc` 工具已在 PATH（HarmonyOS NEXT SDK 自带）,USB 直连且 `hdc list targets` 能列出设备序列号
 - [uv](https://github.com/astral-sh/uv) 包管理器
 
 ## 安装
@@ -31,6 +33,12 @@ uv run main.py --runs 50 --battle-duration 7
 
 次数耗尽（连续 3 次点击挑战无响应）时自动退出。
 
+默认走 ADB 模拟器。要切换到鸿蒙真机,设置 `YYS_HDC_DEVICE` 为 `hdc list targets` 列出的序列号(或写入 `.env`),程序即自动改用 USB 直连的 HDC 逻辑,其余流程不变：
+
+```powershell
+$env:YYS_HDC_DEVICE = "<hdc 序列号>"; uv run main.py
+```
+
 ## 工作原理
 
 1. **点击挑战**：多类 YOLO 模型（`yolo/multi.pt`）检测挑战按钮并点击，成功坐标缓存供下次直接使用
@@ -44,6 +52,7 @@ main.py        # OnmyojiBot 类与 CLI 入口（编排层）
 settings.py    # pydantic-settings 配置（支持 .env / 环境变量覆盖）
 lib/
   adb.py       # AdbClient：连接 / 截屏 / 点击
+  hdc.py       # HdcClient：鸿蒙设备版 AdbClient（接口一致）
   yolo.py      # YoloDetector：多类按钮检测
   ocr.py       # OcrReader：EasyOCR 包装 + 结果筛选 + 模板匹配回退
   models.py    # SettlementState、YoloEnum 枚举
@@ -60,7 +69,8 @@ yolo/
 | 配置项 | 环境变量 | 默认值 | 说明 |
 |---|---|---|---|
 | `adb_device` | `YYS_ADB_DEVICE` | `127.0.0.1:16384` | 模拟器 ADB 地址 |
-| `adb_retries` | `YYS_ADB_RETRIES` | `3` | ADB 连接 / 截屏失败重试次数 |
+| `adb_retries` | `YYS_ADB_RETRIES` | `3` | 连接 / 截屏失败重试次数（ADB 与 HDC 共用） |
+| `hdc_device` | `YYS_HDC_DEVICE` | `""` | 鸿蒙 HDC 序列号；非空时改走 HDC（USB 直连），见 `hdc list targets` |
 | `yolo_conf` | `YYS_YOLO_CONF` | `0.5` | YOLO 检测置信度阈值 |
 | `ocr_conf` | `YYS_OCR_CONF` | `0.3` | OCR 文本识别置信度阈值 |
 | `log_level` | `YYS_LOG_LEVEL` | `INFO` | loguru 输出级别(TRACE/DEBUG/INFO/WARNING/ERROR/CRITICAL) |

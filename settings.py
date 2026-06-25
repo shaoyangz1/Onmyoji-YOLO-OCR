@@ -5,7 +5,6 @@ from loguru import logger
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
 ROOT_DIR = Path(__file__).resolve().parent
 
 
@@ -27,7 +26,13 @@ class Settings(BaseSettings):
     )
     adb_retries: int = Field(
         default=3,
-        description="ADB 操作失败时的最大重试次数(连接 / 截屏共用)",
+        description="设备操作失败时的最大重试次数(连接 / 截屏共用,ADB 与 HDC 通用)",
+    )
+
+    # HDC (HarmonyOS)
+    hdc_device: str = Field(
+        default="",
+        description="鸿蒙设备 HDC 序列号;非空时改走 HDC 逻辑(USB 直连),按 `hdc list targets` 输出填写",
     )
 
     # YOLO

@@ -5,6 +5,7 @@ import numpy as np
 from loguru import logger
 
 from lib.adb import AdbClient
+from lib.hdc import HdcClient
 from lib.models import SettlementState
 from lib.ocr import OcrReader
 from lib.yolo import YoloDetector
@@ -18,8 +19,11 @@ CHALLENGE_TIMEOUT = 120  # 定位 / 关闭 '挑战' 按钮的最长时间(秒,�
 
 class OnmyojiBot:
     def __init__(self, adb_device: str | None = None):
-        """连接 ADB 设备并预加载 YOLO / OCR 模型,任何一步失败都直接抛错。"""
-        self.adb = AdbClient(adb_device) if adb_device else AdbClient()
+        """连接设备(`hdc_device` 非空走 HDC,否则 ADB)并预加载 YOLO / OCR 模型,任何一步失败都直接抛错。"""
+        if settings.hdc_device:
+            self.device: AdbClient | HdcClient = HdcClient(settings.hdc_device)
+        else:
+            self.device = AdbClient(adb_device) if adb_device else AdbClient()
         self.yolo = YoloDetector(settings.root_dir.joinpath("yolo/multi.pt"))
         self.ocr = OcrReader()
 
@@ -34,7 +38,7 @@ class OnmyojiBot:
                     logger.info("[Network] '正在连接' detected, waiting for reconnection...")
                     reconnecting = True
                 time.sleep(2)
-                img = self.adb.screenshot()
+                img = self.device.screenshot()
                 continue
             if reconnecting:
                 logger.info("[Network] Reconnected, resuming.")
@@ -48,9 +52,9 @@ class OnmyojiBot:
                     if not (w * 0.1 <= cx <= w * 0.9 and h * 0.4 <= cy <= h * 1.0):
                         continue
                     logger.info(f"[Dialog] '拒绝' detected, tapping @ ({cx}, {cy})")
-                    self.adb.tap(cx, cy, label="拒绝")
+                    self.device.tap(cx, cy, label="拒绝")
                     time.sleep(1)
-                    img = self.adb.screenshot()
+                    img = self.device.screenshot()
                     found_reject = True
                     break
             if found_reject:
@@ -78,28 +82,28 @@ class OnmyojiBot:
         if last_pos is not None:
             cx, cy = last_pos
             logger.info(f"Trying cached '挑战' @ ({cx}, {cy})")
-            self.adb.tap(cx, cy, label="挑战")
+            self.device.tap(cx, cy, label="挑战")
             tapped = True
             consecutive_taps += 1
             time.sleep(2)
-            confirm = self.adb.screenshot()
+            confirm = self.device.screenshot()
             if not self.yolo.find_challenge(confirm):
                 logger.info("'挑战' dismissed via cache, battle started.")
                 return last_pos
 
         last_tapped: tuple[int, int] | None = last_pos
         while time.time() < deadline:
-            img = self.adb.screenshot()
+            img = self.device.screenshot()
 
             pos = self.yolo.find_challenge(img)
             if pos:
                 cx, cy = pos
-                self.adb.tap(cx, cy, label="挑战")
+                self.device.tap(cx, cy, label="挑战")
                 tapped = True
                 consecutive_taps += 1
                 last_tapped = (cx, cy)
                 time.sleep(2)
-                confirm = self.adb.screenshot()
+                confirm = self.device.screenshot()
                 if not self.yolo.find_challenge(confirm):
                     logger.info("'挑战' dismissed, battle started.")
                     return last_tapped
@@ -112,7 +116,7 @@ class OnmyojiBot:
             settlement = self._find(img, "继续", region=(0.0, 0.6, 1.0, 1.0))
             if settlement:
                 logger.info(f"Found '点击屏幕继续' @ ({settlement['cx']}, {settlement['cy']}), tapping to clear...")
-                self.adb.tap(settlement["cx"], settlement["cy"], label="点击屏幕继续")
+                self.device.tap(settlement["cx"], settlement["cy"], label="点击屏幕继续")
                 time.sleep(2)
                 tapped = False
                 deadline = time.time() + CHALLENGE_TIMEOUT
@@ -135,7 +139,7 @@ class OnmyojiBot:
 
         logger.info("[YOLO] Battle in progress, waiting for '自动' to disappear...")
         while time.time() < deadline:
-            img = self.adb.screenshot()
+            img = self.device.screenshot()
             if not self.yolo.find_auto(img):
                 img, results = self._screen(img)
                 shape = img.shape[:2]
@@ -150,7 +154,7 @@ class OnmyojiBot:
                     logger.info(
                         f"'本次通关时间' detected @ ({cleartime['cx']}, {cleartime['cy']}), tapping to advance..."
                     )
-                    self.adb.tap(cleartime["cx"], cleartime["cy"], label="本次通关时间")
+                    self.device.tap(cleartime["cx"], cleartime["cy"], label="本次通关时间")
                     time.sleep(1)
                     break
                 elapsed = int(time.time() - (deadline - BATTLE_TIMEOUT))
@@ -166,7 +170,7 @@ class OnmyojiBot:
         deadline = time.time() + BATTLE_TIMEOUT
         logger.info("[OCR] Battle ended, polling for settlement...")
         while time.time() < deadline:
-            img = self.adb.screenshot()
+            img = self.device.screenshot()
             img, results = self._screen(img)
             shape = img.shape[:2]
 
@@ -177,9 +181,9 @@ class OnmyojiBot:
             cleartime = self.ocr.filter(results, shape, "本次通关时间", region=(0.1, 0.4, 0.9, 1.0))
             if cleartime:
                 logger.info(f"Found '本次通关时间' @ ({cleartime['cx']}, {cleartime['cy']}), tapping to advance...")
-                self.adb.tap(cleartime["cx"], cleartime["cy"], label="本次通关时间")
+                self.device.tap(cleartime["cx"], cleartime["cy"], label="本次通关时间")
                 time.sleep(1)
-                found = self._find(self.adb.screenshot(), "继续", region=(0.0, 0.6, 1.0, 1.0))
+                found = self._find(self.device.screenshot(), "继续", region=(0.0, 0.6, 1.0, 1.0))
                 if found:
                     logger.info(
                         f"Found '{found['text']}' (score={found['score']:.2f}) @ ({found['cx']}, {found['cy']})"
@@ -197,12 +201,12 @@ class OnmyojiBot:
 
     def step_click_continue(self, found: dict) -> bool:
         """步骤 3:点击 '点击屏幕继续' 并等待 '挑战' 重新出现;若仍可见则重点。"""
-        self.adb.tap(found["cx"], found["cy"], label="继续")
+        self.device.tap(found["cx"], found["cy"], label="继续")
         time.sleep(2)
         logger.info("Waiting for '挑战' to reappear...")
         deadline = time.time() + CHALLENGE_TIMEOUT
         while time.time() < deadline:
-            img = self.adb.screenshot()
+            img = self.device.screenshot()
 
             challenge_pos = self.yolo.find_challenge(img)
             if challenge_pos:
@@ -211,7 +215,7 @@ class OnmyojiBot:
             still_there = self._find(img, "继续", region=(0.0, 0.6, 1.0, 1.0))
             if still_there:
                 logger.info("'点击屏幕继续' still visible, tapping again...")
-                self.adb.tap(still_there["cx"], still_there["cy"], label="继续")
+                self.device.tap(still_there["cx"], still_there["cy"], label="继续")
                 deadline = time.time() + CHALLENGE_TIMEOUT
             time.sleep(1)
         logger.warning(f"'挑战' did not reappear within {CHALLENGE_TIMEOUT}s of last tap.")
