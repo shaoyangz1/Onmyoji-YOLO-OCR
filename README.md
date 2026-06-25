@@ -10,7 +10,7 @@
 - CUDA 12.8（仅 Windows / Linux 运行时;EasyOCR、Ultralytics 均在 GPU 上初始化)
 - 设备二选一：
   - **ADB 模拟器**（默认 MuMu,地址 `127.0.0.1:16384`)
-  - **鸿蒙真机**：`hdc` 工具已在 PATH（HarmonyOS NEXT SDK 自带）,USB 直连且 `hdc list targets` 能列出设备序列号
+  - **鸿蒙真机**：`hdc` 工具已在 PATH，USB 直连且 `hdc list targets` 能列出设备序列号（安装见下文）
 - [uv](https://github.com/astral-sh/uv) 包管理器
 
 ## 安装
@@ -18,6 +18,25 @@
 ```powershell
 uv sync
 ```
+
+### 安装 hdc（仅鸿蒙真机需要）
+
+`hdc`（HarmonyOS Device Connector）是鸿蒙的设备连接工具，相当于安卓的 `adb`。两种获取方式：
+
+- **轻量(推荐)**：装[华为手机助手 HiSuite](https://consumer.huawei.com/cn/support/hisuite/)，它自带 `hdc.exe`(路径形如 `C:\Program Files (x86)\HiSuite\hwtools\hdc.exe`)，无需下载完整 IDE。
+- **完整**：装 [DevEco Studio](https://developer.huawei.com/consumer/cn/deveco-studio/) 或其 Command Line Tools，`hdc` 在其 `sdk/.../toolchains` 目录下。
+
+拿到 `hdc.exe` 后让它进 PATH（任选其一）：
+
+```powershell
+# 方式 A：直接把所在目录加进用户 PATH（永久）
+setx PATH "$env:PATH;C:\Program Files (x86)\HiSuite\hwtools"
+
+# 方式 B：用 scoop 建 shim 指向它（无需改 PATH）
+scoop shim add hdc "C:\Program Files (x86)\HiSuite\hwtools\hdc.exe"
+```
+
+验证：USB 连上手机(开启「USB 调试」)后 `hdc list targets` 能列出序列号即可。
 
 ## 使用
 
