@@ -15,6 +15,13 @@ runs/
 snapshot/
 tools/
 
+# HarmonyOS hdc: keep only what hdc.exe needs at runtime, drop the large fastboot/transport binaries
+hwtools/*
+!hwtools/hdc.exe
+!hwtools/AdbWinApi.dll
+!hwtools/AdbWinUsbApi.dll
+!hwtools/libusb_shared.dll
+
 # Environment / tooling
 .python-version
 .env

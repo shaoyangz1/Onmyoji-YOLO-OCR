@@ -12,9 +12,21 @@ from settings import settings
 
 # snapshot_display 只接受 .jpeg 后缀(.png 会被设备端拒绝:suffix must be .jpeg)。
 _REMOTE_SCREEN = "/data/local/tmp/yys_hdc_screen.jpeg"
-# scoop 等通过 .cmd shim 暴露 hdc 时没有 .exe,subprocess(shell=False)走 CreateProcess 只认 .exe 会 WinError 2;
-# shutil.which 会应用 PATHEXT 解析出 .cmd 完整路径,解析不到再退回裸名让后续调用自然报错。
-_HDC_BIN = shutil.which("hdc") or "hdc"
+
+
+def _resolve_hdc_bin() -> str:
+    """优先用仓库自带的 hwtools/hdc.exe(随项目分发,免装 HiSuite/DevEco);缺失则回退 PATH 上的 hdc。
+
+    scoop 等通过 .cmd shim 暴露 hdc 时没有 .exe,subprocess(shell=False)走 CreateProcess 只认 .exe 会
+    WinError 2;shutil.which 会应用 PATHEXT 解析出 .cmd 完整路径,解析不到再退回裸名让后续调用自然报错。
+    """
+    bundled = settings.root_dir.joinpath("hwtools", "hdc.exe" if os.name == "nt" else "hdc")
+    if bundled.exists():
+        return str(bundled)
+    return shutil.which("hdc") or "hdc"
+
+
+_HDC_BIN = _resolve_hdc_bin()
 
 
 class HdcClient:
